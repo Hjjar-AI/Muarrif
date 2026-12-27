@@ -1,4 +1,5 @@
 from pathlib import Path
+import unicodedata
 
 import openpyxl
 import pytest
@@ -104,10 +105,22 @@ def test_paper_size_and_long_value_pagination(tmp_path, size, width, height, sty
         assert float(page.mediabox.width) * 25.4 / 72 == pytest.approx(width, abs=0.02)
         assert float(page.mediabox.height) * 25.4 / 72 == pytest.approx(height, abs=0.02)
     credit = "أُنشئ باستخدام تطبيق مُعَرِّف، طوّره د. محمد علي حجار بمساعدة الذكاء الاصطناعي"
-    texts = [page.extract_text() for page in result.pages]
-    assert all(credit not in text for text in texts[:first_profile])
-    assert all(credit in text for text in texts[first_profile:])
-    body = "\n".join(texts[first_profile:])
+
+    def without_spacing_or_marks(text):
+        return "".join(ch for ch in unicodedata.normalize("NFKD", text)
+                       if not ch.isspace() and not unicodedata.combining(ch))
+
+    # pypdf 5 misses this mixed-direction run in plain extraction. Layout mode
+    # retains visual-order glyphs, including lam-alef as one glyph.
+    visual_credit = without_spacing_or_marks(credit.replace("لا", "\ufefb")[::-1])
+    visual_pages = [page.extract_text(extraction_mode="layout") for page in result.pages]
+    found_credit = [
+        credit in page.extract_text() or visual_credit in without_spacing_or_marks(visual)
+        for page, visual in zip(result.pages, visual_pages)
+    ]
+    assert not any(found_credit[:first_profile])
+    assert all(found_credit[first_profile:])
+    body = " ".join(" ".join(visual_pages[first_profile:]).split())
     assert all(f"Record {i:03d}" in body for i in range(65))
 
 
@@ -183,8 +196,10 @@ def test_group_by_fill_overrides_visible_fields_only(tmp_path):
                  hidden=["خاص"])
     result = mp.run(source, out, config, log=lambda message: None)
     assert result["files"] == [str(out)]
-    text = "\n".join(page.extract_text() for page in pypdf.PdfReader(out).pages)
-    assert "700E40" in text and "639B04" in text
+    pages = pypdf.PdfReader(out).pages
+    visual = "\n".join(page.extract_text(extraction_mode="layout") for page in pages)
+    assert "700E40" in visual and "639B04" in visual
+    text = "\n".join(page.extract_text() for page in pages)
     assert "عنوان" in text and "تعليم" in text and "خاص" not in text
 
 

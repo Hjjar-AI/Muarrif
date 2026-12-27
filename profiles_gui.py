@@ -27,20 +27,31 @@ import make_profiles as mp
 from tk_display import ChoiceBox, DisplayEntry, DisplayText
 from workbook_checks import LoadCancelled
 
-try:                                        # optional: drag & drop of files onto the window
+try:
     from tkinterdnd2 import DND_FILES, TkinterDnD
-    _Base, HAS_DND = TkinterDnD.Tk, True
-except Exception:
-    _Base, HAS_DND = tk.Tk, False
+except ImportError:
+    TkinterDnD = None
+
+_DragAndDrop = TkinterDnD.DnDWrapper if TkinterDnD else object
 
 UNUSED = "unused"
 UNUSED_TITLE = "غير مستخدمة (لن تُطبع)"
 EXTS = (".xlsx", ".xlsm", ".xls", ".csv", ".tsv", ".txt")
 
 
-class App(_Base):
+class App(tk.Tk, _DragAndDrop):
     def __init__(self):
         super().__init__()
+        has_drag_and_drop = False
+        if TkinterDnD:
+            load_dnd = getattr(TkinterDnD, "require", None) or TkinterDnD._require
+            try:
+                load_dnd(self)
+            except RuntimeError:
+                # The optional native extension can be installed but fail to load.
+                pass
+            else:
+                has_drag_and_drop = True
         self.display = DisplayText(self)
         # The desktop compositor renders window titles with its own bidi support.
         self.title("مولّد ملفات العاملين PDF")
@@ -102,11 +113,11 @@ class App(_Base):
         self.busy = False
         self._n = 0
         self.status = tk.StringVar(value="اختر ملف Excel أو CSV للبدء"
-                                   + (" — أو اسحبه وأفلته هنا" if HAS_DND else ""))
+                                   + (" — أو اسحبه وأفلته هنا" if has_drag_and_drop else ""))
         self._build()
         self.decorate(self)
         self.draw_status()
-        if HAS_DND:
+        if has_drag_and_drop:
             self.drop_target_register(DND_FILES)
             self.dnd_bind("<<Drop>>", self.on_drop)
         self.after(100, self.poll)

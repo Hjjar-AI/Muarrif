@@ -169,3 +169,15 @@ def test_list_sheet_name_displays_arabic_and_preserves_typed_text(app):
     entry.event_generate("<FocusOut>")
     assert entry.get() == app.display(sheet_name)
     assert app.current_cfg()["lists_sheet"] == sheet_name
+
+
+def test_gui_starts_when_optional_drag_and_drop_cannot_load(monkeypatch, request):
+    from types import SimpleNamespace
+    import profiles_gui
+
+    def missing_native_library(_root):
+        raise RuntimeError("Unable to load tkdnd library.")
+
+    monkeypatch.setattr(profiles_gui, "TkinterDnD", SimpleNamespace(require=missing_native_library))
+    window = request.getfixturevalue("app")
+    assert "اسحبه" not in window.status.get()

@@ -29,6 +29,6 @@ jobs:
       - name: Install display for Tk tests
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb xauth tk8.6 fonts-dejavu-core
+          sudo apt-get install -y xvfb xauth tk8.6 fonts-dejavu-core libxcursor1
       - name: Tests
         run: xvfb-run -a python -m pytest -q
