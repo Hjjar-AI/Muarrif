@@ -466,9 +466,19 @@ def empty_text():
     return ST.text(".value.empty", "content", "—")
 
 
-def label_fit(pdf, label, width):
-    """Largest label font size (<= label size) that fits in at most 2 lines."""
+def label_fit(pdf, label, width, field_width):
+    """Prefer a single line in narrow columns when the title can stay readable."""
     size = LABEL_SIZE
+    if field_width < pdf.epw and "\n" not in label:
+        pdf.set_font("ar", "", size)
+        available = width - 2 * pdf.c_margin
+        text_width = pdf.get_string_width(label)
+        if text_width <= available:
+            return size, 1
+        fitted = int(size * available / text_width * 100) / 100 if available > 0 else 0
+        if fitted >= 8:
+            return fitted, 1
+
     while True:
         pdf.set_font("ar", "", size)
         n = len(pdf.multi_cell(width, LABEL_H, label, dry_run=True,
@@ -478,8 +488,10 @@ def label_fit(pdf, label, width):
         size -= 0.5
 
 
-def label_lines(pdf, label, width):
-    return label_fit(pdf, label, width)[1]
+def value_size_for_label(label_size):
+    if label_size >= LABEL_SIZE:
+        return VAL_SIZE
+    return max(min(9.0, VAL_SIZE), VAL_SIZE * label_size / LABEL_SIZE)
 
 
 @dataclass(frozen=True)
@@ -522,8 +534,9 @@ def field_geometry(pdf, width):
 
 def field_height(pdf, text, width, label=""):
     geometry = field_geometry(pdf, width)
-    label_height = LABEL_H * label_lines(pdf, label, geometry.label_width) if label else LABEL_H
-    pdf.set_font("ar", "", VAL_SIZE)
+    label_size, label_lines = label_fit(pdf, label, geometry.label_width, width)
+    label_height = LABEL_H * label_lines
+    pdf.set_font("ar", "", value_size_for_label(label_size))
     lines = pdf.multi_cell(geometry.value_width, LINE_H, text or empty_text(), dry_run=True,
                            output="LINES", align="R")
     return geometry.height(label_height, len(lines))
@@ -532,7 +545,7 @@ def field_height(pdf, text, width, label=""):
 def draw_field(pdf, x, y, width, label, text, height):
     layout = pdf.field_layout
     geometry = field_geometry(pdf, width)
-    size, lines = label_fit(pdf, label, geometry.label_width)
+    size, lines = label_fit(pdf, label, geometry.label_width, width)
     label_height = LABEL_H * lines
     rule = ST.color(".field", "border-color", (200, 210, 220))
     background = ST.color(".field", "background", (248, 247, 250))
@@ -573,7 +586,7 @@ def draw_field(pdf, x, y, width, label, text, height):
 
     value_top = geometry.top if geometry.inline else geometry.top + label_height
     pdf.set_xy(x + geometry.inset, y + value_top)
-    pdf.set_font("ar", "", VAL_SIZE)
+    pdf.set_font("ar", "", value_size_for_label(size))
     selector = ".value" if text else ".value.empty"
     pdf.set_text_color(*(ST.color(selector, "color", (0, 0, 0)) or (0, 0, 0)))
     pdf.multi_cell(geometry.value_width, LINE_H, text or empty_text(), align="R")
@@ -601,13 +614,13 @@ def geom(pdf, ncol):
     return colw, xs
 
 
-def group_columns(title, pdf):
+def group_columns(title):
     n = (GROUP_OPTS.get(title) or {}).get("columns")
     try:
         n = int(n)
     except (TypeError, ValueError):
         n = 0
-    return max(1, min(3 if pdf.w < 160 else 6, n)) if n else NCOL
+    return max(1, min(6, n)) if n else NCOL
 
 
 def group_color(title):
@@ -663,7 +676,7 @@ def measure_worker(pdf, rec, sections, note_h):
         items = visible_items(rec, cols)
         if not items:
             continue
-        ncol = group_columns(title, pdf)
+        ncol = group_columns(title)
         colw, _ = geom(pdf, ncol)
         total += next_gap + section_title_height(pdf) + section_title_gap(pdf)
         for is_long, grp in iter_rows(items, ncol):
@@ -729,8 +742,9 @@ def render_worker(pdf, rec, name, number, sections):
             geometry = field_geometry(pdf, width)
             for (label, text), x in zip(group, positions):
                 label = disp(label)
-                label_height = LABEL_H * label_lines(pdf, label, geometry.label_width)
-                pdf.set_font("ar", "", VAL_SIZE)
+                label_size, label_lines = label_fit(pdf, label, geometry.label_width, width)
+                label_height = LABEL_H * label_lines
+                pdf.set_font("ar", "", value_size_for_label(label_size))
                 lines = pdf.multi_cell(geometry.value_width, LINE_H, text or empty_text(), dry_run=True,
                                        output="LINES", align="R")
                 cells.append((x, label, label_height, list(lines) or [""], bool(text)))
@@ -760,7 +774,7 @@ def render_worker(pdf, rec, name, number, sections):
             items = visible_items(rec, cols)
             if not items:
                 continue
-            ncol = group_columns(title, pdf)
+            ncol = group_columns(title)
             colw, xs = geom(pdf, ncol)
             groups = iter(iter_rows(items, ncol))
             first = next(groups)
@@ -771,7 +785,8 @@ def render_worker(pdf, rec, name, number, sections):
             first_h = max(field_height(pdf, text, first_w, disp(label)) for label, text in first[1])
             if first_h > available:
                 geometry = field_geometry(pdf, first_w)
-                first_h = max(geometry.height(LABEL_H * label_lines(pdf, disp(label), geometry.label_width), 1)
+                first_h = max(geometry.height(LABEL_H * label_fit(pdf, disp(label), geometry.label_width,
+                                                                first_w)[1], 1)
                               for label, _ in first[1])
             ensure(section_h + first_h)
             section_title(pdf, title, group_color(title))
@@ -1139,7 +1154,6 @@ def apply_settings(cfg):
     IDX_COLS = max(1, min(6, ST.int_(".index", "columns", 3)))
     IDX_ROW_H = max(8, ST.mm(".index", "row-height", 11.0))
     if cfg["page_size"] == "A5":
-        NCOL = min(3, max(1, NCOL - (NCOL > 2)))
         IDX_COLS = max(1, min(2, IDX_COLS - 1))
 
 

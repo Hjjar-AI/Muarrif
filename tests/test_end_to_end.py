@@ -59,6 +59,66 @@ def test_configured_name_is_used_in_profiles_and_index(tmp_path):
     assert result["counts"]["صفوف بلا اسم"] == 1
 
 
+@pytest.mark.parametrize("columns, inherited_count", [(None, 4), (3, 3), (6, 6)])
+def test_a5_profile_uses_design_general_and_group_column_counts(tmp_path, columns, inherited_count):
+    general = [f"G{i}" for i in range(1, 7)]
+    override = [f"O{i}" for i in range(1, 7)]
+    fields = general + override
+    workbook = openpyxl.Workbook()
+    workbook.active.append(["الاسم الثلاثي", *fields])
+    workbook.active.append(["عامل مثال", *fields])
+    source = tmp_path / "staff.xlsx"
+    workbook.save(source)
+    style = tmp_path / "design.css"
+    style.write_text(".profile { columns: 4; }", encoding="utf-8")
+    output = tmp_path / "profile.pdf"
+    groups = [
+        {"title": "عام", "fields": general},
+        {"title": "خاص", "fields": override, "columns": 5},
+    ]
+    mp.run(source, output, cfg(page_size="A5", css=str(style), columns=columns, groups=groups,
+                               label_size=9, value_size=11), log=lambda _: None)
+    pdf = pypdf.PdfReader(output)
+    profile = pdf.pages[pdf.get_destination_page_number(pdf.outline[0])]
+    positions = {}
+
+    def collect(text, _cm, tm, _font, size):
+        if size == 11 and text.strip() in fields:
+            positions[text.strip()] = tm[4:6]
+
+    profile.extract_text(visitor_text=collect)
+    assert set(positions) == set(fields)
+    for group, count in ((general, inherited_count), (override, 5)):
+        first_row_y = positions[group[0]][1]
+        first_row = [positions[field] for field in group if positions[field][1] == first_row_y]
+        assert len(first_row) == len({x for x, _ in first_row}) == count
+
+
+@pytest.mark.parametrize("value_size", [15, 10, 7])
+def test_a5_narrow_columns_fit_field_titles_and_scale_their_values(tmp_path, value_size):
+    source = tmp_path / "staff.csv"
+    source.write_text("الاسم الثلاثي,Department,Unit,Long description for a field\n"
+                      "عامل مثال,ABC,XYZ,DEF\n", encoding="utf-8")
+    output = tmp_path / "profile.pdf"
+    mp.run(source, output, cfg(page_size="A5", columns=6, header_row=1, value_size=value_size),
+           log=lambda _: None)
+    pdf = pypdf.PdfReader(output)
+    profile = pdf.pages[pdf.get_destination_page_number(pdf.outline[0])]
+    sizes = {}
+
+    def collect(text, _cm, _tm, _font, size):
+        sizes[text.strip()] = size
+
+    profile.extract_text(visitor_text=collect)
+    assert 8 <= sizes["Department"] < 11
+    assert sizes["Unit"] == 11
+    expected_size = max(min(9, value_size), value_size * sizes["Department"] / 11)
+    assert sizes["ABC"] == pytest.approx(expected_size, abs=0.01)
+    assert sizes["XYZ"] == value_size
+    assert min(9, value_size) <= sizes["DEF"] <= sizes["ABC"]
+    assert "Long description for a field" in " ".join(profile.extract_text().split())
+
+
 def test_split_filter_sort(staff, tmp_path):
     res = mp.run(staff, str(tmp_path / "o.pdf"),
                  cfg(split_by="مكان العمل (القسم )", sort_by=["الاسم الثلاثي"], sort_desc=True,
