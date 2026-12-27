@@ -1,27 +1,40 @@
 name: build-windows-exe
 
-# Manual only: nothing triggers automatically (pushing a tag such as v1.0.0
-# no longer starts a build). Run it from the "Actions" tab (Run workflow).
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build:
-    runs-on: windows-latest
+    name: Windows ${{ matrix.arch }}
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, x86]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
-      - name: Fonts
-        run: python download_fonts.py
-      - name: Build (build_exe.bat)
-        shell: cmd
-        run: build_exe.bat
+          python-version: "3.12"
+          architecture: ${{ matrix.arch }}
+      - name: Create isolated build environment
+        run: python -m venv .venv
+      - name: Install build and test dependencies
+        run: ./.venv/Scripts/python.exe -m pip install -r requirements.txt "pyinstaller>=6" pytest pypdf
+      - name: Test
+        run: ./.venv/Scripts/python.exe -m pytest -q
+      - name: Build the portable bundle
+        run: ./.venv/Scripts/python.exe packaging/build_bundle.py
+      - name: Smoke-test the packaged app
+        run: ./.venv/Scripts/python.exe packaging/smoke_test.py dist/WorkerProfiles --arch ${{ matrix.arch }} --check-password
       - name: Zip
         shell: pwsh
-        run: Compress-Archive -Path dist\WorkerProfiles -DestinationPath WorkerProfiles-windows.zip
+        run: Compress-Archive -Path dist\WorkerProfiles -DestinationPath Muarrif-windows-${{ matrix.arch }}.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: WorkerProfiles-windows
-          path: WorkerProfiles-windows.zip
+          name: Muarrif-windows-${{ matrix.arch }}
+          path: Muarrif-windows-${{ matrix.arch }}.zip
+          if-no-files-found: error

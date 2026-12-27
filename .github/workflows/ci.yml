@@ -26,7 +26,9 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt pytest pypdf
-      - name: Fonts
-        run: python download_fonts.py
+      - name: Install display for Tk tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth tk8.6 fonts-dejavu-core
       - name: Tests
-        run: python -m pytest -q
+        run: xvfb-run -a python -m pytest -q

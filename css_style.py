@@ -55,10 +55,10 @@ DEFAULT_CSS = r'''
 :root {
   --primary: #1f4e79;   /* الأزرق الرئيسي */
   --light:   #eaf1f8;   /* خلفية العناوين والصفوف المتناوبة */
-  --grey:    #6e6e6e;   /* لون أسماء الحقول */
+  --grey:    #505a64;   /* لون أسماء الحقول */
   --line:    #c8d2dc;   /* خطوط الفصل */
   --text:    #000000;   /* لون القيم */
-  --muted:   #aaaaaa;   /* لون الحقول الفارغة */
+  --muted:   #707b85;   /* لون الحقول الفارغة */
 }
 
 /* ===== الصفحة / Page: margin = top right bottom left ===== */
@@ -70,7 +70,7 @@ DEFAULT_CSS = r'''
 body { font-family: "Tajawal"; font-family-bold: ""; }
 
 /* ===== صفحة العامل / Worker profile ===== */
-.profile { columns: 4; column-gap: 3mm; section-gap: 1.5mm; }
+.profile { columns: 4; column-gap: 3mm; section-gap: 2mm; }
 
 .header { background: var(--primary); color: #ffffff; height: 13.5mm; font-size: 16pt; }
 .header .subtitle { color: #ffffff; font-size: 9.5pt; }
@@ -93,7 +93,7 @@ body { font-family: "Tajawal"; font-family-bold: ""; }
 .missing { color: #b00020; font-size: 10pt; content: "حقول مطلوبة ناقصة:"; }
 
 /* ===== الفهرس / Index ===== */
-.index { columns: 3; column-gap: 3mm; row-height: 11mm; }
+.index { columns: 3; column-gap: 3mm; row-height: 12mm; }
 .index-title { color: var(--primary); font-size: 24pt; content: "فهرس العاملين"; }
 .index-subtitle { color: var(--grey); font-size: 11pt; }
 .index-rule { border-color: var(--primary); }

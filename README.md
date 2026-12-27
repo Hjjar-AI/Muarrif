@@ -66,7 +66,7 @@ python make_profiles.py staff.xlsx             # or the command line
 | `xlrd` | old `.xls` files | optional |
 | `tkinterdnd2` | drag a file onto the window | optional |
 
-> **Linux only:** the window needs Tk → `sudo apt install python3-tk`.
+> **Linux only:** the window needs Tk → `sudo apt install python3-tk`. The requirements install the Arabic display helpers used by older Tk versions. Editable fields on those versions still have Tk’s text-entry limitations.
 
 ---
 
@@ -80,7 +80,8 @@ Keep them **together in one folder**.
 | `make_profiles.py` | the PDF engine + command line |
 | `data_tools.py` | reading files, header matching, filters, masks, check report |
 | `css_style.py` | the small CSS reader (also holds the built-in default design) |
-| `style.css` | **your design** — edit it (recreated if deleted) |
+| `style.css` | Classic Blue, the default PDF design (recreated if deleted) |
+| `styles/` | Five alternate designs for A5 and A4 |
 | `settings.json` | your saved options (groups, filters, ...) |
 | `fonts/` , `download_fonts.py` | the Tajawal font (+ its license): run `python download_fonts.py` once |
 | `tests/` | automated tests: `pip install pytest pypdf` then `python -m pytest -q` |
@@ -111,11 +112,31 @@ python profiles_gui.py
 3. Tab **الفرز والتصفية والتقسيم** — sort by up to 2 fields, filter conditions, split into several PDFs.
 4. Tab **الخصوصية** — password, no copy / no print, masks.
 5. Tab **الفحص والملخص** — required fields, lists sheet, summary fields.
-6. Left panel — design file (`استعراض` / `تعديل`), header row, hide empty fields, **one page per worker**,
+6. Right panel — paper size (A5 by default or A4), design file (`استعراض` / `تعديل`), header row, hide empty fields, **one page per worker**,
    **summary page**, check report.
-7. **معاينة أول ملف** builds only the first profile and opens it (fast way to test colors, labels, columns).
+7. Pick a file under `styles/` in the design-file picker for Formal Personnel Record, Compact Office, Open and Readable, Grayscale Print, or Teal Sections. Pick the top-level `style.css` to return to Classic Blue.
+8. **معاينة أول ملف** builds only the first profile and opens it (fast way to test colors, labels, columns).
    **إنشاء PDF** builds everything with a progress bar. **حفظ كافتراضي** saves everything
    (except the password) to `settings.json`.
+
+### Workbook review and colored headers
+
+- **مراجعة الورقة** shows the detected header row, hidden row count, and original sheet/column addresses for ambiguous headers, invisible characters, numeric IDs and phone numbers, and formulas without saved results. Recalculate and save an XLSX workbook in Excel to supply missing formula results.
+- **تضمين الصفوف المخفية في Excel** is on by default for compatibility. Turn it off to omit saved hidden rows from PDFs. The export confirmation shows the exact worker count and destination filenames. The check report still covers the full worksheet.
+- **التجميع حسب لون عناوين Excel** is off by default. Turn it on to group visible fields whose header cells have the same solid fill. Uncolored fields keep their current groups. The override changes the exported layout without replacing the saved manual layout.
+- When several source columns match a filter, split field, or mask, choose by Excel column letter. The CLI supports `--source-column 'FIELD=B'`, or `FIELD=*` to mask all matching columns when that field is only used for masking.
+- Loading runs in the background and can be cancelled. The app limits files to 50 MiB, expanded XLSX contents to 250 MiB, and worksheets to 100,000 rows, 256 columns, or two million cells.
+
+The alternate styles change how fields, headings, and index entries are laid out.
+
+| PDF style | Profile and index |
+|---|---|
+| Classic Blue | Underlined fields and a striped multi-column index |
+| Formal Personnel Record | Framed header, boxed fields, and a ruled register |
+| Compact Office | Continuous field grid and densely ruled index |
+| Open and Readable | Full-width rounded cards and a single-column card index |
+| Grayscale Print | Side-by-side labels and values, with a one-column ruled index |
+| Teal Sections | Inset header and field blocks with a vertical accent rail |
 
 > New columns added to the Excel later are appended automatically to the group **بيانات أخرى**.
 
@@ -153,6 +174,10 @@ python make_profiles.py FILE [options]
 | `--lists-sheet NAME` `--no-lists-check` | lists sheet (default `خيارات`) / disable the values check |
 | `--css FILE` | use another design file |
 | `--columns N` `--label-size N` `--value-size N` | one-off override of the CSS |
+| `--page-size A5\|A4` | portrait paper size (default A5) |
+| `--exclude-hidden` | omit saved hidden worksheet rows from PDFs |
+| `--group-by-header-color` | override PDF groups using matching solid header fills |
+| `--source-column FIELD=B` | choose a source column for a duplicated heading |
 | `--font PATH_OR_NAME` `--bold-font PATH` | font for this run |
 | `--settings FILE` | another settings file |
 
@@ -309,6 +334,7 @@ Written by **حفظ كافتراضي**; you can also edit it by hand. Command-li
 | `required`, `show_completeness` | required fields; show the completeness in the profile |
 | `check_lists`, `lists_sheet`, `lists_map` | values-vs-lists check |
 | `check_report`, `check_only` | report options |
+| `page_size` | `"A5"` by default or `"A4"` |
 | `font`, `bold_font` | font name or `.ttf` path (overrides the CSS) |
 | `columns`, `label_size`, `value_size` | optional overrides of the CSS (`null` = use CSS) |
 
@@ -367,58 +393,42 @@ Python **3.8 and newer**. On 3.8, `pip` installs older compatible library versio
 
 Gives a program that runs **without installing Python** (for other computers in the office).
 
-### 1. Build (on Windows, in this folder)
+### GitHub Actions builds
+
+Run these workflows from **Actions → Run workflow** and download the artifact from the run summary.
+
+| Workflow | Artifact |
+|---|---|
+| **build-windows-exe** | Portable ZIPs for Windows x64 and x86. Each uses a matching Python architecture. |
+| **build-linux** | Portable Linux x64 `.tar.gz` built in an Ubuntu 22.04 container. |
+| **build-windows7-experimental** | Experimental Windows 7 x86 ZIP built with pinned Python 3.8 dependencies. It includes the file picker and standard PDF export. Drag-and-drop and password protection are omitted from this build. |
+
+Build and test workflows run manually. The build jobs run tests and open a fake Arabic workbook using the packaged GUI. The packaged CLI then exports A5 and A4 PDFs and checks page sizes, the embedded Arabic glyph map, and index links. The current Windows and Linux builds also check password-protected export.
+
+The Windows smoke tests run on GitHub's Windows Server image. Check the package on a real Windows 10 or Windows 7 machine or VM before calling it compatible with that version. The Windows 7 build is labeled experimental because it uses an older Python runtime and the hosted smoke test cannot exercise Windows 7 itself.
+
+### Build locally
+
+On Windows, use the architecture of Python you intend to distribute and run:
 
 ```bat
 build_exe.bat
 ```
 
-It installs the libraries and **PyInstaller**, then builds:
+On Linux, install Tk (`sudo apt install python3-tk` on Ubuntu), activate a virtual environment, and run:
 
-```text
-dist\WorkerProfiles\
-├── WorkerProfiles.exe        ← the window (double-click)
-├── WorkerProfilesCLI.exe     ← the command-line tool
-├── _internal\                ← libraries (do not delete)
-├── fonts\                    ← Tajawal
-├── style.css                 ← your design
-└── settings.json
+```bash
+python -m pip install -r requirements.txt "pyinstaller>=6"
+python packaging/build_bundle.py
 ```
 
-Or by hand:
+Copy the whole `dist/WorkerProfiles` directory. Run `WorkerProfiles.exe` on Windows or `./WorkerProfiles` on Linux. The folder also contains `WorkerProfilesCLI`, the libraries, the Tajawal fonts and their license, and the PDF styles. Existing `settings.json` and `recent.json` files are kept out of the build. For an update, keep your existing `settings.json` and any custom CSS.
 
-```bat
-pip install -r requirements.txt pyinstaller
-pyinstaller --noconfirm --clean --windowed --name WorkerProfiles ^
-    --collect-all fpdf --collect-all uharfbuzz --collect-all tkinterdnd2 profiles_gui.py
-xcopy /E /I /Y fonts dist\WorkerProfiles\fonts
-```
+### Check on the target desktop
 
-### 2. Distribute
-
-Copy the **whole `dist\WorkerProfiles` folder** (zip it). The user runs `WorkerProfiles.exe`.
-
-| Topic | Notes |
-|---|---|
-| **Settings & design** | `settings.json` and `style.css` live **next to the exe** and are editable; they are recreated if missing |
-| **Fonts** | keep the `fonts` folder next to the exe. Arial/Tahoma/Segoe UI come from Windows |
-| **Size** | roughly 100–150 MB (Python + libraries) |
-| **Drag & drop / recent files** | `tkinterdnd2` is bundled by the script; the list of recent files is kept in `recent.json` next to the exe |
-| **`--onefile`?** | possible but **not recommended**: slower start (unpacks every time) and more antivirus warnings. The folder (`onedir`) build is safer |
-| **Antivirus** | unsigned exes made by PyInstaller are sometimes flagged (false positive). Build on the same PC, or sign the exe, or add an exclusion |
-| **Windows only** | an exe built on Windows runs only on Windows; build on Linux/macOS for those |
-| **Updating** | change the `.py` files, run `build_exe.bat` again, copy the new folder (keep your `settings.json`/`style.css`) |
-
-### 3. Check after building
-
-- [ ] Run `WorkerProfiles.exe`, open a sample file, generate a PDF
-- [ ] Arabic letters are joined and right-to-left
-- [ ] Open the PDF: index links work
-- [ ] If you use a password: open the PDF with it (needs `cryptography`, included by the script)
-
-> I tested the bundling of the command-line tool with PyInstaller on **Linux**: it ran, created `style.css` next to
-> the program, produced an encrypted PDF and shaped Arabic correctly. I could not test a Windows `.exe` here — run the
-> checklist above on your PC.
+- Open a fake Arabic workbook in the GUI and export A5 and A4 profiles.
+- Confirm the Arabic text is connected, and use a worker's index link and return link.
+- If the package includes password protection, open an encrypted PDF with its password.
 
 ---
 
@@ -452,7 +462,6 @@ python download_fonts.py
 python -m pytest -q
 ```
 
-- **Tests** run automatically on every push (GitHub Actions, Python 3.8 / 3.10 / 3.12).
-- **Windows exe in the cloud**: *Actions → build-windows-exe → Run workflow* (or push a tag like `v1.0.0`); download
-  `WorkerProfiles-windows.zip` from the run's artifacts. *(This workflow has not been run yet — check its first run.)*
+- **GitHub Actions tests** run manually on Python 3.8, 3.10, and 3.12. Linux CI uses Xvfb for the Tk tests.
+- The build workflows produce downloadable Windows and Linux archives. See [GitHub Actions builds](#github-actions-builds).
 - **Never commit staff data.** `.gitignore` blocks `*.xlsx`, `*.xls`, `*.csv`, generated PDFs, reports and `settings.json`.

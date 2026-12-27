@@ -20,3 +20,6 @@ recent.json
 *.csv
 *.tsv
 !tests/**/*.csv
+
+# The shared portable-build specification
+!packaging/WorkerProfiles.spec

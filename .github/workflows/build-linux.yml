@@ -1,0 +1,37 @@
+name: build-linux
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Linux x64 (Ubuntu 22.04 baseline)
+    runs-on: ubuntu-24.04
+    container: ubuntu:22.04
+    steps:
+      - name: Install system build and display dependencies
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            binutils ca-certificates fonts-dejavu-core git python3 python3-venv python3-tk xauth xvfb
+      - uses: actions/checkout@v4
+      - name: Install build and test dependencies
+        run: |
+          python3 -m venv /opt/muarrif
+          /opt/muarrif/bin/python -m pip install -r requirements.txt "pyinstaller>=6" pytest pypdf
+      - name: Test under Xvfb
+        run: xvfb-run -a /opt/muarrif/bin/python -m pytest -q
+      - name: Build the portable bundle
+        run: /opt/muarrif/bin/python packaging/build_bundle.py
+      - name: Smoke-test the packaged app
+        run: xvfb-run -a /opt/muarrif/bin/python packaging/smoke_test.py dist/WorkerProfiles --arch x64 --check-password
+      - name: Archive
+        run: tar -C dist -czf Muarrif-linux-x64.tar.gz WorkerProfiles
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Muarrif-linux-x64
+          path: Muarrif-linux-x64.tar.gz
+          if-no-files-found: error

@@ -1,0 +1,20 @@
+/* Open and readable */
+:root {
+  --primary: #373253;
+  --light: #f0edf5;
+  --grey: #514963;
+  --line: #c9c2d5;
+}
+@page { margin: 9mm 9mm 11mm 9mm; }
+.profile { layout: cards; columns: 1; column-gap: 5mm; section-gap: 4mm; }
+.header { layout: card; height: 17mm; font-size: 19pt; }
+.section-title { height: 10mm; font-size: 16pt; }
+.label { font-size: 12pt; }
+.value { font-size: 18pt; }
+.index { layout: cards; columns: 1; row-height: 14mm; }
+.index-title { font-size: 24pt; }
+.index-name { font-size: 15pt; }
+.index-job { font-size: 10pt; }
+.summary { columns: 1; }
+.field { background: var(--light); }
+.index-row { background: var(--light); }

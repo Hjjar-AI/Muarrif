@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import openpyxl
 import pytest
 
@@ -78,3 +80,118 @@ def test_check_only_writes_report(staff, tmp_path):
     out = tmp_path / "o.pdf"
     res = mp.run(staff, str(out), dict(mp.DEFAULTS, check_only=True), log=lambda m: None)
     assert res["report"] and not out.exists()
+
+
+@pytest.mark.parametrize("size,width,height,style", [
+    ("A5", 148, 210, "style.css"), ("A4", 210, 297, "style.css"),
+    ("A5", 148, 210, "styles/grayscale.css"), ("A5", 148, 210, "styles/open.css"),
+])
+def test_paper_size_and_long_value_pagination(tmp_path, size, width, height, style):
+    source = tmp_path / "long.csv"
+    source.write_text('الاسم الثلاثي,ملاحظات\n"محمد أحمد عبد الرحمن",'
+                      '"'+ "\n".join(f"Record {i:03d}" for i in range(65)) + '"\n', encoding="utf-8")
+    out = tmp_path / "pages.pdf"
+    css = str(Path(mp.APP_DIR) / style)
+    mp.run(source, out, cfg(page_size=size, css=css), log=lambda message: None)
+    result = pypdf.PdfReader(out)
+    assert len(result.pages) > 2
+    assert result.pages[0].get("/Annots")
+    for page in result.pages:
+        assert float(page.mediabox.width) * 25.4 / 72 == pytest.approx(width, abs=0.02)
+        assert float(page.mediabox.height) * 25.4 / 72 == pytest.approx(height, abs=0.02)
+    body = "\n".join(page.extract_text() for page in result.pages[1:])
+    assert all(f"Record {i:03d}" in body for i in range(65))
+
+
+def test_missing_filter_column_prevents_export(staff, tmp_path):
+    out = tmp_path / "missing.pdf"
+    with pytest.raises(ValueError, match="حقل غير موجود"):
+        mp.run(staff, out, cfg(filters=[{"field": "حقل غير موجود", "op": "empty"}]),
+               log=lambda message: None)
+    assert not out.exists()
+
+
+def test_split_names_and_existing_outputs(tmp_path):
+    base = tmp_path / "workers.pdf"
+    existing = tmp_path / "workers_الدعم_الإدارة.pdf"
+    existing.write_bytes(b"old PDF")
+    parts = {"الدعم/الإدارة": [1], "الدعم:الإدارة": [2]}
+
+    def keep(paths):
+        assert paths == [existing]
+        return "keep"
+
+    paths = mp.output_paths(base, parts, keep)
+    assert paths == [str(tmp_path / "workers_الدعم_الإدارة_3.pdf"),
+                     str(tmp_path / "workers_الدعم_الإدارة_2.pdf")]
+    assert existing.read_bytes() == b"old PDF"
+    assert mp.output_paths(base, parts, lambda paths: "cancel") is None
+    assert mp.output_paths(base, parts, lambda paths: "replace")[0] == str(existing)
+
+
+def test_export_review_uses_filtered_count_and_resolves_source_column(tmp_path):
+    source = tmp_path / "input.xlsx"
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "العاملون"
+    ws.append(["الاسم الثلاثي", "مكان العمل (القسم )", "مكان العمل (القسم )"])
+    ws.append(["عامل ظاهر", "قديم", "المخبر"])
+    ws.append(["عامل مخفي", "قديم", "المخبر"])
+    ws.row_dimensions[3].hidden = True
+    wb.save(source)
+
+    output = tmp_path / "export.pdf"
+    field = "مكان العمل (القسم )"
+    config = cfg(include_hidden_rows=False, split_by=field,
+                 filters=[{"field": field, "op": "equals", "value": "المخبر"}])
+    with pytest.raises(ValueError, match="--source-column"):
+        mp.run(source, output, config, log=lambda message: None)
+
+    reviews = []
+    cancelled = mp.run(source, output, config, log=lambda message: None,
+                       choose_column=lambda title, columns, action: "C",
+                       confirm_export=lambda summary: reviews.append(summary) or False)
+    assert cancelled["cancelled"]
+    assert not list(tmp_path.glob("*.pdf"))
+    assert reviews[0]["total"] == 2 and reviews[0]["count"] == 1
+    assert reviews[0]["hidden_included"] == 0
+    assert reviews[0]["files"] == [str(tmp_path / "export_المخبر.pdf")]
+
+
+def test_group_by_fill_overrides_visible_fields_only(tmp_path):
+    from openpyxl.styles import PatternFill
+
+    workbook = openpyxl.Workbook()
+    ws = workbook.active
+    ws.append(["الاسم الثلاثي", "عنوان", "تعليم", "ملاحظات", "خاص"])
+    ws.append(["عامل مثال", "معلومات", "دراسة", "سجل", "مخفي"])
+    ws["B1"].fill = ws["C1"].fill = ws["E1"].fill = PatternFill("solid", fgColor="700E40")
+    ws["D1"].fill = PatternFill("solid", fgColor="639B04")
+    source = tmp_path / "colors.xlsx"
+    workbook.save(source)
+    out = tmp_path / "groups.pdf"
+    config = cfg(group_by_header_color=True, groups=[{"title": "مجموعة قديمة",
+                                                     "fields": ["عنوان", "تعليم", "ملاحظات"]}],
+                 hidden=["خاص"])
+    result = mp.run(source, out, config, log=lambda message: None)
+    assert result["files"] == [str(out)]
+    text = "\n".join(page.extract_text() for page in pypdf.PdfReader(out).pages)
+    assert "700E40" in text and "639B04" in text
+    assert "عنوان" in text and "تعليم" in text and "خاص" not in text
+
+
+def test_source_choice_can_mask_all_ambiguous_columns():
+    field = "الموبايل"
+    config = cfg(mask={field: 3})
+    info = {"header_sources": {field: [
+        {"field": field, "heading": field, "column": "B"},
+        {"field": f"{field} (2)", "heading": "الجوال", "column": "C"},
+    ]}}
+
+    def choose(name, candidates, operations):
+        assert name == field and len(candidates) == 2 and operations == ["الإخفاء"]
+        return "*"
+
+    resolved = mp.resolve_source_columns(config, info, choose)
+    assert resolved["mask"] == {field: 3, f"{field} (2)": 3}
+    assert config["mask"] == {field: 3}

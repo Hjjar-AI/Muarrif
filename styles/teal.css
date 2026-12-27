@@ -1,0 +1,20 @@
+/* Teal sections */
+:root {
+  --primary: #145850;
+  --light: #e7f2ef;
+  --grey: #425d58;
+  --line: #abc9c2;
+}
+@page { margin: 8mm 7mm 10mm 7mm; }
+.profile { layout: accent; columns: 3; column-gap: 3.5mm; section-gap: 3mm; }
+.header { layout: rail; background: var(--light); color: var(--primary); height: 16mm; font-size: 17pt; }
+.section-title { height: 8.5mm; font-size: 15pt; }
+.label { font-size: 11pt; }
+.value { font-size: 16pt; }
+.index { layout: rail; columns: 2; row-height: 12mm; }
+.index-title { font-size: 22pt; }
+.index-name { font-size: 13.5pt; }
+.summary { columns: 2; }
+.field { background: var(--light); }
+.index-row { background: var(--light); }
+.header .subtitle { color: var(--grey); }

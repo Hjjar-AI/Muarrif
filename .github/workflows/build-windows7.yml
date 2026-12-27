@@ -1,0 +1,36 @@
+name: build-windows7-experimental
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Experimental Windows 7 x86
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.8.10"
+          architecture: x86
+      - name: Create isolated build environment
+        run: python -m venv .venv
+      - name: Install pinned legacy build and test dependencies
+        run: ./.venv/Scripts/python.exe -m pip install -r packaging/requirements-win7.txt "pytest<8.4" "pypdf<6"
+      - name: Test
+        run: ./.venv/Scripts/python.exe -m pytest -q
+      - name: Build the portable bundle
+        run: ./.venv/Scripts/python.exe packaging/build_bundle.py
+      - name: Smoke-test the x86 package on Windows Server
+        run: ./.venv/Scripts/python.exe packaging/smoke_test.py dist/WorkerProfiles --arch x86
+      - name: Zip
+        shell: pwsh
+        run: Compress-Archive -Path dist\WorkerProfiles -DestinationPath Muarrif-windows7-x86-experimental.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Muarrif-windows7-x86-experimental
+          path: Muarrif-windows7-x86-experimental.zip
+          if-no-files-found: error

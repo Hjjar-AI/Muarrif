@@ -1,7 +1,11 @@
 # pip install -r requirements.txt
 fpdf2
 openpyxl
+defusedxml      # safe worksheet metadata parsing
 uharfbuzz        # correct Arabic letter shaping (required)
 cryptography     # only for the PDF password (optional)
 xlrd             # only for old .xls files (optional)
 tkinterdnd2     # optional: drag a file onto the window
+
+arabic-reshaper; sys_platform == "linux"
+python-bidi; sys_platform == "linux"

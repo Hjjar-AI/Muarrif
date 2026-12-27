@@ -1,0 +1,22 @@
+/* Compact office */
+:root {
+  --primary: #34485c;
+  --light: #ecf0f3;
+  --grey: #495c6e;
+  --line: #b9c5d1;
+}
+@page { margin: 7mm 6mm 8mm 6mm; }
+.profile { layout: grid; columns: 4; column-gap: 0mm; section-gap: 1mm; }
+.header { layout: tab; height: 12mm; font-size: 15pt; }
+.header .subtitle { font-size: 8.5pt; }
+.section-title { height: 6.5mm; font-size: 12pt; }
+.label { font-size: 9.5pt; line-height: 4.25mm; }
+.value { font-size: 13pt; line-height: 5.5mm; }
+.index { layout: grid; columns: 3; column-gap: 2mm; row-height: 9.5mm; }
+.index-title { font-size: 20pt; }
+.index-name { font-size: 11pt; }
+.index-job { font-size: 8pt; }
+.summary { columns: 2; }
+.summary-block { border-color: var(--line); }
+.field { background: var(--light); }
+.index-row { background: var(--light); }

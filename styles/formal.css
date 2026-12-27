@@ -1,0 +1,19 @@
+/* Formal personnel record */
+:root {
+  --primary: #25374d;
+  --light: #edf1f5;
+  --grey: #46515e;
+  --line: #a9b4c0;
+}
+@page { margin: 9mm 8mm 10mm 8mm; }
+.profile { layout: boxes; columns: 3; column-gap: 3mm; section-gap: 2.5mm; }
+.header { layout: frame; background: #edf1f5; color: var(--primary); height: 15mm; font-size: 17pt; }
+.header .subtitle { color: #46515e; }
+.section-title { height: 8mm; font-size: 14pt; }
+.label { font-size: 11pt; }
+.value { font-size: 15pt; }
+.index { layout: register; columns: 2; row-height: 12mm; }
+.index-title { font-size: 22pt; }
+.index-row { border-color: var(--line); }
+.summary { columns: 2; }
+.summary-block { border-color: var(--line); }

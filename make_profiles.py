@@ -21,8 +21,11 @@ Install once:
 """
 import argparse
 import datetime as dt
+from dataclasses import dataclass
 import os
 import sys
+import tempfile
+from itertools import chain
 from pathlib import Path
 
 import openpyxl
@@ -146,7 +149,7 @@ def find_fonts(user_font=None, user_bold=None):
     for reg, bold in FONT_CANDIDATES:
         if os.path.exists(reg):
             return reg, bold if bold and os.path.exists(bold) else reg
-    sys.exit("لم يتم العثور على خط يدعم العربية. مرّر خطاً عبر --font مسار_الخط.ttf")
+    raise RuntimeError("لم يتم العثور على خط يدعم العربية. مرّر خطاً عبر --font مسار_الخط.ttf")
 
 
 # --------------------------------------------------------------------------
@@ -166,9 +169,10 @@ def known_headers(cfg=None):
     return list(dict.fromkeys(known))
 
 
-def load_data(excel, cfg):
+def load_data(excel, cfg, cancelled=None):
     return D.load_table(excel, cfg.get("sheet") or None, int(cfg.get("header_row") or 0),
-                        known_headers(cfg), cfg.get("aliases"), cfg.get("fuzzy_headers", True))
+                        known_headers(cfg), cfg.get("aliases"), cfg.get("fuzzy_headers", True), cancelled,
+                        strict_sheet=cfg.get("strict_sheet", False))
 
 
 def worker_name(rec):
@@ -190,15 +194,20 @@ def fill_rect(pdf, color, x, y, w, h):
 
 
 class ProfilePDF(FPDF):
-    def __init__(self, font, bold, title):
-        super().__init__(format="A4")
+    def __init__(self, font, bold, title, page_size):
+        super().__init__(format=(148, 210) if page_size == "A5" else (210, 297))
         self.add_font("ar", "", font)
         self.add_font("ar", "B", bold)
         self.set_text_shaping(True, direction="rtl", script="arab", language="ara")
         self.set_auto_page_break(False)
         top, right, bottom, left = ST.margin("@page")
+        if left + right > self.w - 50 or top + bottom > self.h - 50:
+            raise ValueError("هوامش ملف التصميم لا تترك مساحة كافية في الصفحة")
         self.set_margins(left, top, right)
         self.bottom_mm = bottom
+        self.header_layout = ST.text(".header", "layout", "banner")
+        self.field_layout = ST.text(".profile", "layout", "plain")
+        self.index_layout = ST.text(".index", "layout", "list")
         self.set_title(title)
         self.set_creator("make_profiles.py")
         self.index_link = None                         # set later (page 1)
@@ -217,13 +226,13 @@ class ProfilePDF(FPDF):
         self.line(self.l_margin, y, self.w - self.r_margin, y)
 
 
-def back_to_index_button(pdf, link, header_h):
+def back_to_index_button(pdf, link, header_h, inset=0):
     size = ST.pt(".back-button", "font-size", 9.5)
     text = ST.text(".back-button", "content", "العودة إلى الفهرس")
     pdf.set_font("ar", "B", size)
     w = max(30, pdf.get_string_width(text) + 8)
     h = max(5.5, size * 0.68)
-    pdf.set_xy(pdf.l_margin, max(0.5, (header_h - h) / 2))
+    pdf.set_xy(pdf.l_margin + inset, max(0.5, (header_h - h) / 2))
     bg = ST.color(".back-button", "background", (255, 255, 255))
     if bg:
         pdf.set_fill_color(*bg)
@@ -234,10 +243,39 @@ def back_to_index_button(pdf, link, header_h):
 
 def profile_header(pdf, name, subtitle, number, cont=False):
     hh = ST.mm(".header", "height", 13.5)
-    fill_rect(pdf, ST.color(".header", "background", (31, 78, 121)), 0, 0, pdf.w, hh)
-    bw = back_to_index_button(pdf, pdf.index_link, hh)
-    x = pdf.l_margin + bw + 4
-    wdt = pdf.w - pdf.r_margin - x
+    background = ST.color(".header", "background", (31, 78, 121))
+    accent = _c(".index-rule", "border-color", (31, 78, 121))
+    left, right = pdf.l_margin, pdf.w - pdf.r_margin
+    inset = 0
+    name_inset = 0
+    layout = pdf.header_layout
+
+    if layout == "frame":
+        fill_rect(pdf, background, left, 2, pdf.epw, hh - 3)
+        pdf.set_draw_color(*accent)
+        pdf.rect(left, 2, pdf.epw, hh - 3)
+        inset = name_inset = 2
+    elif layout == "tab":
+        fill_rect(pdf, background, left + 34, 1, pdf.epw - 34, hh - 1)
+        pdf.hline(hh, accent)
+        name_inset = 2
+    elif layout == "underline":
+        pdf.hline(hh, accent)
+        pdf.hline(hh - 1.1, accent)
+    elif layout == "card" and background:
+        pdf.set_fill_color(*background)
+        pdf.rect(left, 1, pdf.epw, hh - 1, style="F", round_corners=True, corner_radius=3)
+        inset = name_inset = 3
+    elif layout == "rail":
+        fill_rect(pdf, background, left, 1, pdf.epw, hh - 1)
+        fill_rect(pdf, accent, right - 2.2, 1, 2.2, hh - 1)
+        inset, name_inset = 2, 5
+    else:
+        fill_rect(pdf, background, 0, 0, pdf.w, hh)
+
+    bw = back_to_index_button(pdf, pdf.index_link, hh, inset)
+    x = left + bw + inset + 4
+    wdt = right - name_inset - x
     name_size = ST.pt(".header", "font-size", 16)
     sub_size = ST.pt(".header .subtitle", "font-size", 9.5)
     name_h, sub_h = name_size * 0.45, sub_size * 0.5
@@ -245,12 +283,13 @@ def profile_header(pdf, name, subtitle, number, cont=False):
     pdf.set_text_color(*(ST.color(".header", "color", (255, 255, 255)) or (255, 255, 255)))
     pdf.set_font("ar", "B", name_size)
     pdf.set_xy(x, y0)
-    pdf.cell(wdt, name_h, f"{number}. " + name + ("  (تابع)" if cont else ""), align="R")
+    fit_cell(pdf, wdt, name_h, f"{number}. " + name + ("  (تابع)" if cont else ""),
+             "B", name_size, 8, "R")
     if subtitle:
         pdf.set_text_color(*(ST.color(".header .subtitle", "color", (255, 255, 255)) or (255, 255, 255)))
         pdf.set_font("ar", "", sub_size)
         pdf.set_xy(x, y0 + name_h)
-        pdf.cell(wdt, sub_h, subtitle, align="R")
+        fit_cell(pdf, wdt, sub_h, subtitle, "", sub_size, 7, "R")
     pdf.set_y(hh + 3)
 
 
@@ -271,8 +310,11 @@ def section_title(pdf, title, color=None):
     pdf.set_text_color(*fg)
     pdf.set_font("ar", "B", ST.pt(".section-title", "font-size", 16) * SCALE)
     pdf.set_x(pdf.l_margin)
-    pdf.cell(pdf.w - 2 * pdf.l_margin, h, "  " + title + "  ", align="R", fill=bool(bg),
+    pdf.cell(pdf.epw, h, "  " + title + "  ", align="R", fill=bool(bg),
              new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    rule = ST.color(".section-title", "border-color", None)
+    if rule:
+        pdf.hline(color=rule)
     pdf.ln(0.8)
 
 
@@ -296,31 +338,97 @@ def label_lines(pdf, label, width):
     return label_fit(pdf, label, width)[1]
 
 
+@dataclass(frozen=True)
+class FieldGeometry:
+    inset: float
+    top: float
+    bottom: float
+    label_width: float
+    value_width: float
+    inline: bool
+
+    def height(self, label_height, lines):
+        value_height = LINE_H * max(1, lines)
+        content = max(label_height, value_height) if self.inline else label_height + value_height
+        return self.top + content + self.bottom
+
+    def line_capacity(self, room, label_height):
+        content = room - self.top - self.bottom
+        if self.inline:
+            return int(content // LINE_H) if content >= label_height else 0
+        return int((content - label_height) // LINE_H)
+
+
+def field_geometry(pdf, width):
+    layout = pdf.field_layout
+    if layout == "ledger":
+        inset = SCALE
+        label_width = width * 0.30 - inset
+        return FieldGeometry(inset, 0.8 * SCALE, 1.8 * SCALE, label_width,
+                             width - label_width - 3 * inset, True)
+    inset, top, bottom = {
+        "boxes": (1.3, 0.8, 2.4), "grid": (0.8, 0.4, 1.1),
+        "cards": (2.8, 1.5, 4.6), "accent": (2.5, 1, 3.6),
+    }.get(layout, (0, 0, 2))
+    inset, top, bottom = inset * SCALE, top * SCALE, bottom * SCALE
+    inner_width = width - 2 * inset
+    return FieldGeometry(inset, top, bottom, inner_width, inner_width, False)
+
+
 def field_height(pdf, text, width, label=""):
-    ll = label_lines(pdf, label, width) if label else 1
+    geometry = field_geometry(pdf, width)
+    label_height = LABEL_H * label_lines(pdf, label, geometry.label_width) if label else LABEL_H
     pdf.set_font("ar", "", VAL_SIZE)
-    lines = pdf.multi_cell(width, LINE_H, text or empty_text(), dry_run=True,
+    lines = pdf.multi_cell(geometry.value_width, LINE_H, text or empty_text(), dry_run=True,
                            output="LINES", align="R")
-    return LABEL_H * ll + LINE_H * max(1, len(lines)) + 2.0 * SCALE
+    return geometry.height(label_height, len(lines))
 
 
 def draw_field(pdf, x, y, width, label, text, height):
-    pdf.set_xy(x, y)
-    size, ll = label_fit(pdf, label, width)
+    layout = pdf.field_layout
+    geometry = field_geometry(pdf, width)
+    size, lines = label_fit(pdf, label, geometry.label_width)
+    label_height = LABEL_H * lines
+    rule = ST.color(".field", "border-color", (200, 210, 220))
+    background = ST.color(".field", "background", (248, 247, 250))
+    accent = ST.color(".section-title", "color", (31, 78, 121))
+    if rule:
+        pdf.set_draw_color(*rule)
+    if layout == "boxes":
+        if rule:
+            pdf.rect(x, y, width, height - SCALE)
+            pdf.line(x, y + geometry.top + label_height,
+                     x + width, y + geometry.top + label_height)
+    elif layout == "grid":
+        fill_rect(pdf, background, x, y, width, geometry.top + label_height)
+        if rule:
+            pdf.rect(x, y, width, height)
+    elif layout == "cards":
+        if background:
+            pdf.set_fill_color(*background)
+            pdf.rect(x, y, width, height - 2.2 * SCALE, style="DF" if rule else "F",
+                     round_corners=True, corner_radius=2.5 * SCALE)
+    elif layout == "accent":
+        fill_rect(pdf, background, x, y, width, height - 1.6 * SCALE)
+        fill_rect(pdf, accent, x + width - SCALE, y, SCALE, height - 1.6 * SCALE)
+    elif rule:
+        pdf.line(x, y + height - 0.8 * SCALE, x + width, y + height - 0.8 * SCALE)
+
+    label_x = x + width - geometry.label_width - geometry.inset if geometry.inline else x + geometry.inset
+    if geometry.inline and rule:
+        divider = label_x - geometry.inset
+        pdf.line(divider, y, divider, y + height - 0.8 * SCALE)
+    pdf.set_xy(label_x, y + geometry.top)
     pdf.set_font("ar", "", size)
     pdf.set_text_color(*(ST.color(".label", "color", (110, 110, 110)) or (110, 110, 110)))
-    pdf.multi_cell(width, LABEL_H, label, align="R")
-    pdf.set_xy(x, y + LABEL_H * ll)
+    pdf.multi_cell(geometry.label_width, LABEL_H, label, align="R")
+
+    value_top = geometry.top if geometry.inline else geometry.top + label_height
+    pdf.set_xy(x + geometry.inset, y + value_top)
     pdf.set_font("ar", "", VAL_SIZE)
-    if text:
-        pdf.set_text_color(*(ST.color(".value", "color", (0, 0, 0)) or (0, 0, 0)))
-    else:
-        pdf.set_text_color(*(ST.color(".value.empty", "color", (170, 170, 170)) or (170, 170, 170)))
-    pdf.multi_cell(width, LINE_H, text or empty_text(), align="R")
-    lc = ST.color(".field", "border-color", (200, 210, 220))
-    if lc:
-        pdf.set_draw_color(*lc)
-        pdf.line(x, y + height - 0.8, x + width, y + height - 0.8)
+    selector = ".value" if text else ".value.empty"
+    pdf.set_text_color(*(ST.color(selector, "color", (0, 0, 0)) or (0, 0, 0)))
+    pdf.multi_cell(geometry.value_width, LINE_H, text or empty_text(), align="R")
 
 
 def build_sections(headers):
@@ -340,18 +448,18 @@ def build_sections(headers):
 
 def geom(pdf, ncol):
     gap = ST.mm(".profile", "column-gap", 3)
-    colw = (pdf.w - 2 * pdf.l_margin - gap * (ncol - 1)) / ncol
+    colw = (pdf.epw - gap * (ncol - 1)) / ncol
     xs = [pdf.w - pdf.r_margin - colw - k * (colw + gap) for k in range(ncol)]  # right -> left
     return colw, xs
 
 
-def group_columns(title):
+def group_columns(title, pdf):
     n = (GROUP_OPTS.get(title) or {}).get("columns")
     try:
         n = int(n)
     except (TypeError, ValueError):
         n = 0
-    return max(1, min(6, n)) if n else NCOL
+    return max(1, min(3 if pdf.w < 160 else 6, n)) if n else NCOL
 
 
 def group_color(title):
@@ -392,19 +500,19 @@ def missing_note(pdf, rec):
         return "", 0.0
     text = ST.text(".missing", "content", "حقول مطلوبة ناقصة:") + " " + "، ".join(disp(m) for m in miss)
     pdf.set_font("ar", "", ST.pt(".missing", "font-size", 10))
-    lines = pdf.multi_cell(pdf.w - 2 * pdf.l_margin, 5, text, dry_run=True, output="LINES", align="R")
+    lines = pdf.multi_cell(pdf.epw, 5, text, dry_run=True, output="LINES", align="R")
     return text, 5.0 * max(1, len(lines)) + 1.5
 
 
 def measure_worker(pdf, rec, sections, note_h):
     """height of a whole profile at the current scale (used by one-page mode)"""
     total = ST.mm(".header", "height", 13.5) + 3 + note_h
-    full = pdf.w - 2 * pdf.l_margin
+    full = pdf.epw
     for title, cols in sections:
         items = visible_items(rec, cols)
         if not items:
             continue
-        ncol = group_columns(title)
+        ncol = group_columns(title, pdf)
         colw, _ = geom(pdf, ncol)
         total += ST.mm(".section-title", "height", 8.5) * SCALE + 0.8
         for is_long, grp in iter_rows(items, ncol):
@@ -439,10 +547,10 @@ def render_worker(pdf, rec, number, sections, headers):
             pdf.set_text_color(*(ST.color(".missing", "color", (176, 0, 32)) or (176, 0, 32)))
             pdf.set_font("ar", "", ST.pt(".missing", "font-size", 10))
             pdf.set_x(pdf.l_margin)
-            pdf.multi_cell(pdf.w - 2 * pdf.l_margin, 5, note, align="R")
+            pdf.multi_cell(pdf.epw, 5, note, align="R")
             pdf.set_y(pdf.get_y() + 1.5)
 
-        full = pdf.w - 2 * pdf.l_margin
+        full = pdf.epw
         bottom = pdf.h - pdf.bottom_mm
 
         def ensure(space):
@@ -450,27 +558,70 @@ def render_worker(pdf, rec, number, sections, headers):
                 pdf.add_page()
                 profile_header(pdf, name, subtitle, number, cont=True)
 
+        def draw_long_row(title, width, positions, group):
+            cells = []
+            geometry = field_geometry(pdf, width)
+            for (label, text), x in zip(group, positions):
+                label = disp(label)
+                label_height = LABEL_H * label_lines(pdf, label, geometry.label_width)
+                pdf.set_font("ar", "", VAL_SIZE)
+                lines = pdf.multi_cell(geometry.value_width, LINE_H, text or empty_text(), dry_run=True,
+                                       output="LINES", align="R")
+                cells.append((x, label, label_height, list(lines) or [""], bool(text)))
+
+            while any(lines for _, _, _, lines, _ in cells):
+                y = pdf.get_y()
+                room = bottom - y
+                active = [cell for cell in cells if cell[3]]
+                counts = [geometry.line_capacity(room, label_height)
+                          for _, _, label_height, _, _ in active]
+                if min(counts) < 1:
+                    if abs(y - (start_y + section_h)) < 0.1:
+                        raise ValueError("إعدادات التصميم لا تترك مساحة لمحتوى الحقل")
+                    pdf.add_page()
+                    profile_header(pdf, name, subtitle, number, cont=True)
+                    section_title(pdf, title, group_color(title))
+                    continue
+
+                height = max(geometry.height(label_height, min(count, len(lines)))
+                             for count, (_, _, label_height, lines, _) in zip(counts, active))
+                for count, (x, label, _, lines, has_value) in zip(counts, active):
+                    chunk = "\n".join(lines[:count]) if has_value else ""
+                    draw_field(pdf, x, y, width, label, chunk, height)
+                    del lines[:count]
+                pdf.set_y(y + height)
+
         for title, cols in sections:
             items = visible_items(rec, cols)
             if not items:
                 continue
-            ncol = group_columns(title)
+            ncol = group_columns(title, pdf)
             colw, xs = geom(pdf, ncol)
-            first = []                                 # exact height of the first row of this section
-            for is_long, grp in iter_rows(items, ncol):
-                w = full if is_long else colw
-                first = [field_height(pdf, t, w, disp(lab)) for lab, t in grp]
-                break
-            ensure(ST.mm(".section-title", "height", 8.5) * SCALE + 0.8 + max(first))
+            groups = iter(iter_rows(items, ncol))
+            first = next(groups)
+            section_h = ST.mm(".section-title", "height", 8.5) * SCALE + 0.8
+            start_y = ST.mm(".header", "height", 13.5) + 3
+            available = bottom - start_y - section_h
+            first_w = full if first[0] else colw
+            first_h = max(field_height(pdf, text, first_w, disp(label)) for label, text in first[1])
+            if first_h > available:
+                geometry = field_geometry(pdf, first_w)
+                first_h = max(geometry.height(LABEL_H * label_lines(pdf, disp(label), geometry.label_width), 1)
+                              for label, _ in first[1])
+            ensure(section_h + first_h)
             section_title(pdf, title, group_color(title))
-            for is_long, grp in iter_rows(items, ncol):
-                w = full if is_long else colw
-                h = max(field_height(pdf, t, w, disp(lab)) for lab, t in grp)
-                ensure(h)
-                y = pdf.get_y()
-                for k, (lab, txt) in enumerate(grp):
-                    draw_field(pdf, pdf.l_margin if is_long else xs[k], y, w, disp(lab), txt, h)
-                pdf.set_y(y + h)
+            for is_long, group in chain((first,), groups):
+                width = full if is_long else colw
+                positions = [pdf.l_margin] if is_long else xs
+                height = max(field_height(pdf, text, width, disp(label)) for label, text in group)
+                if height > available:
+                    draw_long_row(title, width, positions, group)
+                else:
+                    ensure(height)
+                    y = pdf.get_y()
+                    for (label, text), x in zip(group, positions):
+                        draw_field(pdf, x, y, width, disp(label), text, height)
+                    pdf.set_y(y + height)
             pdf.ln(ST.mm(".profile", "section-gap", 1.5) * SCALE)
     finally:
         set_scale(1.0)
@@ -515,11 +666,14 @@ def index_geometry(pdf_h):
 
 def index_capacity(pdf_h):
     ft, ot, bot = index_geometry(pdf_h)
-    return (int((bot - ft) // IDX_ROW_H) * IDX_COLS,
-            int((bot - ot) // IDX_ROW_H) * IDX_COLS)
+    first = int((bot - ft) // IDX_ROW_H) * IDX_COLS
+    other = int((bot - ot) // IDX_ROW_H) * IDX_COLS
+    if first < 1 or other < 1:
+        raise ValueError("إعدادات التصميم لا تترك مساحة لفهرس الأسماء")
+    return first, other
 
 
-def index_pages_needed(n, pdf_h=297):
+def index_pages_needed(n, pdf_h):
     first, other = index_capacity(pdf_h)
     if n <= first:
         return 1
@@ -529,8 +683,13 @@ def index_pages_needed(n, pdf_h=297):
 def fit_cell(pdf, w, h, text, style, size, min_size, align, link=None):
     pdf.set_font("ar", style, size)
     while size > min_size and pdf.get_string_width(text) > w - 1:
-        size -= 0.5
+        size = max(min_size, size - 0.5)
         pdf.set_font("ar", style, size)
+    if pdf.get_string_width(text) > w - 1:
+        ellipsis = "…"
+        while text and pdf.get_string_width(text.rstrip() + ellipsis) > w - 1:
+            text = text[:-1]
+        text = text.rstrip() + ellipsis
     pdf.cell(w, h, text, align=align, link=link)
 
 
@@ -545,19 +704,19 @@ def render_index(pdf, outline):
     pdf.set_text_color(*_c(".index-title", "color", (31, 78, 121)))
     pdf.set_font("ar", "B", t_size)
     pdf.set_xy(pdf.l_margin, pdf.get_y())
-    pdf.cell(pdf.w - 2 * pdf.l_margin, t_size * 0.54,
+    pdf.cell(pdf.epw, t_size * 0.54,
              ST.text(".index-title", "content", "فهرس العاملين"), align="R",
              new_x=XPos.LMARGIN, new_y=YPos.NEXT)
     pdf.set_font("ar", "", s_size)
     pdf.set_text_color(*_c(".index-subtitle", "color", (110, 110, 110)))
-    pdf.cell(pdf.w - 2 * pdf.l_margin, s_size * 0.64,
+    pdf.cell(pdf.epw, s_size * 0.64,
              f"العدد الإجمالي: {len(outline)}  —  اضغط على أي اسم للانتقال إلى ملفه",
              align="R", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
     pdf.ln(1)
     pdf.hline(color=_c(".index-rule", "border-color", (31, 78, 121)))
 
     gap = ST.mm(".index", "column-gap", 3)
-    total_w = pdf.w - 2 * pdf.l_margin
+    total_w = pdf.epw
     colw = (total_w - gap * (IDX_COLS - 1)) / IDX_COLS
     n_size = ST.pt(".index-number", "font-size", 11)
     nm_size = ST.pt(".index-name", "font-size", 13)
@@ -569,6 +728,10 @@ def render_index(pdf, outline):
     first_cap, other_cap = index_capacity(pdf.h)
     top, cap, pos = first_top, first_cap, 0
     alt_bg = ST.color(".index-row.alt", "background", (234, 241, 248))
+    row_rule = ST.color(".index-row", "border-color", None)
+    row_bg = ST.color(".index-row", "background", (246, 248, 250))
+    accent = _c(".index-rule", "border-color", (31, 78, 121))
+    layout = pdf.index_layout
     for n, sec in enumerate(outline, start=1):
         if pos >= cap:
             pdf.add_page()
@@ -576,19 +739,49 @@ def render_index(pdf, outline):
         rows = cap // IDX_COLS
         col, row = divmod(pos, rows)              # fill a column top->bottom, then the next one (to the left)
         xr = pdf.w - pdf.r_margin - col * (colw + gap)
+        left = xr - colw
         y = top + row * IDX_ROW_H
         link = pdf.add_link(page=sec.page_number)
-        if row % 2 == 0:
-            fill_rect(pdf, alt_bg, xr - colw, y, colw, IDX_ROW_H - 0.6)
+        name_x, number_x, text_y = left, xr - w_num, y
+        name_width = w_name
+        if layout == "cards" and row_bg:
+            pdf.set_fill_color(*row_bg)
+            pdf.rect(left, y, colw, IDX_ROW_H - 1.6, style="F",
+                     round_corners=True, corner_radius=2.2)
+            fill_rect(pdf, accent, xr - w_num - 1.5, y + 2, 0.5, IDX_ROW_H - 5.6)
+            name_x, name_width, number_x, text_y = left + 2.5, w_name - 6, xr - w_num - 0.5, y + 1
+        elif layout in ("grid", "register", "rail"):
+            line = row_rule or accent
+            pdf.set_draw_color(*line)
+            if layout == "grid":
+                fill_rect(pdf, row_bg, xr - w_num, y, w_num, IDX_ROW_H)
+                pdf.rect(left, y, colw, IDX_ROW_H)
+                pdf.line(xr - w_num, y, xr - w_num, y + IDX_ROW_H)
+            elif layout == "register":
+                pdf.line(left, y + IDX_ROW_H - 0.8, xr, y + IDX_ROW_H - 0.8)
+                pdf.line(left + w_num, y, left + w_num, y + IDX_ROW_H - 0.8)
+                name_x, number_x = left + w_num, left
+            else:
+                fill_rect(pdf, row_bg, left, y, colw, IDX_ROW_H - 1.2)
+                fill_rect(pdf, accent, xr - 1, y, 1, IDX_ROW_H - 1.2)
+                name_x, name_width, number_x = left + 1.5, w_name - 4, xr - w_num - 1.5
+        else:
+            if row % 2 == 0:
+                fill_rect(pdf, alt_bg, left, y, colw, IDX_ROW_H - 0.6)
+            if row_rule:
+                pdf.set_draw_color(*row_rule)
+                pdf.line(left, y + IDX_ROW_H - 0.6, xr, y + IDX_ROW_H - 0.6)
+
         pdf.set_text_color(*_c(".index-number", "color", (110, 110, 110)))
-        pdf.set_xy(xr - w_num, y + 1)
+        pdf.set_xy(number_x, y + 1)
         fit_cell(pdf, w_num, 9, str(n), "", n_size, 8, "C")
         pdf.set_text_color(*_c(".index-name", "color", (31, 78, 121)))
-        pdf.set_xy(xr - w_num - w_name, y)
-        fit_cell(pdf, w_name, name_h, sec.name, "B", nm_size, 8, "R", link)
+        pdf.set_xy(name_x, text_y)
+        fit_cell(pdf, name_width, name_h, sec.name, "B", nm_size, 8, "R")
         pdf.set_text_color(*_c(".index-job", "color", (70, 70, 70)))
-        pdf.set_xy(xr - w_num - w_name, y + name_h - 0.9)
-        fit_cell(pdf, w_name, job_h, JOBS.get(sec.name + f"#{n}", ""), "", jb_size, 6.5, "R")
+        pdf.set_xy(name_x, text_y + name_h - 0.9)
+        fit_cell(pdf, name_width, job_h, JOBS.get(sec.name + f"#{n}", ""), "", jb_size, 6.5, "R")
+        pdf.link(left, y, colw, IDX_ROW_H, link)
         pos += 1
 
 
@@ -618,6 +811,7 @@ DEFAULTS = {
                              # [] = the built-in groups
     "hidden": [],            # headers you never want printed (used together with "groups")
     "sheet": "",             # "" = first sheet
+    "page_size": "A5",
     "header_row": 0,         # 0 = detect the header row automatically, otherwise the row number
     "aliases": {},           # {"header in your file": "name the program should use"}
     "fuzzy_headers": True,   # also accept very close spellings of known headers
@@ -653,6 +847,9 @@ DEFAULTS = {
     },
     "limit_rows": 0,         # preview: only the first N rows (not saved)
     # --- report
+    "include_hidden_rows": True,
+    "group_by_header_color": False,
+    "source_columns": {},
     "check_report": True,    # write <pdf name>_check.txt
     "check_only": False,     # only make the check report
     "font": "",              # path to an Arabic TTF ("" = from CSS / auto)
@@ -758,7 +955,10 @@ def apply_settings(cfg):
     set_scale(1.0)
     HIDE_EMPTY = bool(cfg["hide_empty"])
     IDX_COLS = max(1, min(6, ST.int_(".index", "columns", 3)))
-    IDX_ROW_H = ST.mm(".index", "row-height", 11.0)
+    IDX_ROW_H = max(8, ST.mm(".index", "row-height", 11.0))
+    if cfg["page_size"] == "A5":
+        NCOL = min(3, max(1, NCOL - (NCOL > 2)))
+        IDX_COLS = max(1, min(2, IDX_COLS - 1))
 
 
 LAYOUT_KEYS = ("groups", "hidden", "labels", "mask", "one_page")
@@ -808,9 +1008,9 @@ def add_recent(path, keep=8):
         pass
 
 
-def inspect_file(excel, cfg=None):
+def inspect_file(excel, cfg=None, cancelled=None):
     cfg = dict(DEFAULTS, **(cfg or {}))
-    return load_data(excel, cfg)
+    return load_data(excel, cfg, cancelled)
 
 
 def list_headers(excel, sheet=None, cfg=None):
@@ -826,7 +1026,7 @@ def render_summary(pdf, rows, headers, cfg):
     from collections import Counter
     fields = [f for f in (cfg.get("summary_fields") or DEFAULT_SUMMARY) if f in headers]
     L = pdf.l_margin
-    W = pdf.w - 2 * L
+    W = pdf.epw
     t_size = ST.pt(".summary-title", "font-size", 22)
     txt_size = ST.pt(".summary-text", "font-size", 10.5)
     pdf.set_text_color(*_c(".summary-title", "color", (31, 78, 121)))
@@ -848,8 +1048,10 @@ def render_summary(pdf, rows, headers, cfg):
     pdf.hline(color=_c(".index-rule", "border-color", (31, 78, 121)))
 
     gap = 5
-    bw = (W - gap) / 2
-    xcols = [pdf.w - pdf.r_margin - bw, L]
+    columns = max(1, min(2, ST.int_(".summary", "columns", 2)))
+    bw = (W - gap * (columns - 1)) / columns
+    xcols = [pdf.w - pdf.r_margin - bw - column * (bw + gap) for column in range(columns)]
+    border = ST.color(".summary-block", "border-color", None)
     row_h, title_h = 7.0, 8.5
     bar_col = _c(".summary-bar", "background", (31, 78, 121))
     block_bg = ST.color(".summary-block-title", "background", (234, 241, 248))
@@ -865,8 +1067,8 @@ def render_summary(pdf, rows, headers, cfg):
             items = items[:9] + [(f"أخرى ({len(items) - 9})", rest)]
         return items
 
-    for i in range(0, len(fields), 2):
-        pair = [(f, data(f)) for f in fields[i:i + 2]]
+    for i in range(0, len(fields), columns):
+        pair = [(f, data(f)) for f in fields[i:i + columns]]
         h = max(title_h + len(it) * row_h + 3 for _, it in pair)
         if y + h > bottom:
             pdf.add_page()
@@ -876,23 +1078,21 @@ def render_summary(pdf, rows, headers, cfg):
             if block_bg:
                 pdf.set_fill_color(*block_bg)
                 pdf.rect(x, y, bw, title_h, style="F")
+            if border:
+                pdf.set_draw_color(*border)
+                pdf.rect(x, y, bw, title_h + len(items) * row_h + 3)
             pdf.set_text_color(*block_fg)
-            pdf.set_font("ar", "B", ST.pt(".summary-block-title", "font-size", 13))
             pdf.set_xy(x, y)
-            pdf.cell(bw, title_h, "  " + disp(field) + "  ", align="R")
+            fit_cell(pdf, bw, title_h, " " + disp(field) + " ", "B",
+                     ST.pt(".summary-block-title", "font-size", 13), 8, "R")
             top = max(v for _, v in items)
-            lab_w, cnt_w = bw * 0.40, 24
+            lab_w, cnt_w = bw * 0.45, min(24, bw * 0.32)
             bar_w = bw - lab_w - cnt_w - 2
             for j, (label, count) in enumerate(items):
                 yy = y + title_h + 1.5 + j * row_h
                 pdf.set_text_color(*_c(".summary-text", "color", (0, 0, 0)))
                 pdf.set_xy(x + bw - lab_w, yy)
-                size = txt_size
-                pdf.set_font("ar", "", size)
-                while size > 6.5 and pdf.get_string_width(label) > lab_w - 1:
-                    size -= 0.5
-                    pdf.set_font("ar", "", size)
-                pdf.cell(lab_w, row_h - 1, label, align="R")
+                fit_cell(pdf, lab_w, row_h - 1, label, "", txt_size, 6.5, "R")
                 length = max(0.8, bar_w * count / top)
                 pdf.set_fill_color(*bar_col)
                 bx = x + bw - lab_w - length
@@ -905,7 +1105,7 @@ def render_summary(pdf, rows, headers, cfg):
 
 
 def _make_pdf(rows, headers, sections, font, bold, out, cfg, progress=None):
-    pdf = ProfilePDF(font, bold, "ملفات العاملين")
+    pdf = ProfilePDF(font, bold, "ملفات العاملين", cfg["page_size"])
     if cfg.get("pdf_password"):
         from fpdf.enums import AccessPermission, EncryptionMethod
         perms = AccessPermission.all()
@@ -940,23 +1140,123 @@ def _make_pdf(rows, headers, sections, font, bold, out, cfg, progress=None):
         render_worker(pdf, rec, i, sections, headers)
         if progress:
             progress(1)
-    pdf.output(out)
+    target = Path(out)
+    with tempfile.NamedTemporaryFile(dir=target.parent, suffix=".pdf", delete=False) as temp:
+        staging = Path(temp.name)
+    try:
+        pdf.output(staging)
+        staging.replace(target)
+    finally:
+        staging.unlink(missing_ok=True)
     return pdf.page_no()
 
 
-def run(excel, output=None, cfg=None, log=print, progress=None):
+def output_paths(base, parts, resolve_conflicts):
+    base = Path(base)
+    used = set()
+
+    def reserve(path, avoid_existing=False):
+        candidate = path
+        number = 2
+        while str(candidate).casefold() in used or (avoid_existing and candidate.exists()):
+            candidate = path.with_name(f"{path.stem}_{number}{path.suffix}")
+            number += 1
+        used.add(str(candidate).casefold())
+        return candidate
+
+    targets = [reserve(base if key is None else
+                       base.with_name(f"{base.stem}_{D.safe_filename(key)}.pdf")) for key in parts]
+    existing = [target for target in targets if target.exists()]
+    if existing and resolve_conflicts:
+        choice = resolve_conflicts(existing)
+        if choice == "cancel":
+            return None
+        if choice == "keep":
+            used = {str(target).casefold() for target in targets if target not in existing}
+            targets = [reserve(target, avoid_existing=True) if target in existing else target
+                       for target in targets]
+    return [str(target) for target in targets]
+
+
+def resolve_source_columns(cfg, info, choose_column=None):
+    """Resolve filters and splits by source column, and make ambiguous masks explicit."""
+    filters = [dict(rule) for rule in cfg["filters"]]
+    masks = dict(cfg["mask"])
+    split = cfg["split_by"]
+    named = cfg.get("source_columns") or {}
+    for field, candidates in info.get("header_sources", {}).items():
+        if len(candidates) < 2:
+            continue
+        filtered = [rule for rule in filters if rule["field"] == field]
+        splitting = split == field
+        masking = field in masks
+        if not (filtered or splitting or masking):
+            continue
+        action = []
+        if filtered:
+            action.append("التصفية")
+        if splitting:
+            action.append("التقسيم")
+        if masking:
+            action.append("الإخفاء")
+        column = named.get(field)
+        if not column and choose_column:
+            column = choose_column(field, candidates, action)
+            if not column:
+                return None
+        if not column:
+            columns = "، ".join(f"{item['column']} «{item['heading']}»" for item in candidates)
+            raise ValueError(f"الحقل «{field}» له أعمدة متعددة في الورقة: {columns}. "
+                             f"حدّد --source-column '{field}={candidates[0]['column']}' أو غيّر العناوين.")
+        if column == "*" and masking and not (filtered or splitting):
+            keep = masks.pop(field)
+            for item in candidates:
+                masks.setdefault(item["field"], keep)
+            continue
+        chosen = next((item["field"] for item in candidates if item["column"] == column.upper()), None)
+        if not chosen:
+            raise ValueError(f"العمود {column} ليس من أعمدة الحقل «{field}».")
+        for rule in filtered:
+            rule["field"] = chosen
+        if splitting:
+            split = chosen
+        if masking and chosen != field:
+            masks.setdefault(chosen, masks.pop(field))
+    return dict(cfg, filters=filters, mask=masks, split_by=split)
+
+
+def apply_header_colors(sections, info, cfg):
+    """Group visible, filled headings by color without changing unfilled groups."""
+    visible_fields = {field for _, fields in sections for field in fields}
+    colors = {field: color for field, color in info.get("header_colors", {}).items() if field in visible_fields}
+    by_color = {}
+    for field, color in colors.items():
+        by_color.setdefault(color, []).append(field)
+    existing_titles = {title for title, _ in sections}
+    colored, options = [], []
+    for color, fields in by_color.items():
+        title = f"لون العنوان {color}"
+        while title in existing_titles:
+            title += " •"
+        colored.append((title, fields))
+        options.append({"title": title, "color": color, "fields": fields})
+    uncolored = [(title, [field for field in fields if field not in colors]) for title, fields in sections]
+    return colored + [(title, fields) for title, fields in uncolored if fields], dict(
+        cfg, groups=options + (cfg.get("groups") or [])), len(colored)
+
+
+def run(excel, output=None, cfg=None, log=print, progress=None, resolve_conflicts=None,
+        confirm_export=None, choose_column=None):
     """Generate the PDF(s). Used by both the command line and the GUI.
     -> {"files": [...], "report": path or None, "counts": {...}, "info": {...}}"""
     global ST
     cfg = dict(DEFAULTS, **(cfg or {}))
     cfg = apply_layout_overlay(cfg)
+    if cfg["page_size"] not in ("A4", "A5"):
+        raise ValueError("حجم الصفحة يجب أن يكون A4 أو A5")
     ST = Style.load(resolve_css(cfg))
-    apply_settings(cfg)
     info = load_data(excel, cfg)
     headers, workers = info["headers"], info["workers"]
-    if not workers:
-        raise ValueError(f"لا توجد صفوف بيانات تحت العناوين في الورقة '{info['sheet']}' "
-                         f"(صف العناوين المعتمد: {info['header_row']}). أضف العاملين ثم أعد التشغيل.")
     D.normalize_dates(workers, headers)
     required = [h for h in (cfg.get("required") or []) if h in headers]
     cfg["required"] = required
@@ -966,7 +1266,7 @@ def run(excel, output=None, cfg=None, log=print, progress=None):
     log(f"الورقة «{info['sheet']}» — صف العناوين {info['header_row']} "
         f"({'تلقائي' if info['header_auto'] else 'يدوي'}) — {len(workers)} صفاً")
 
-    if cfg["check_report"] or cfg["check_only"]:
+    def write_report():
         extra, info_lines = [], []
         if cfg.get("check_lists"):
             lists = D.load_option_lists(excel, cfg.get("lists_sheet") or "خيارات")
@@ -979,10 +1279,26 @@ def run(excel, output=None, cfg=None, log=print, progress=None):
         result["report"], result["counts"] = rp, counts
         n = sum(counts.values())
         log(f"تقرير الفحص: {n} ملاحظة  ←  {rp}")
-        if cfg["check_only"]:
-            return result
 
-    rows = D.apply_filters(workers, cfg["filters"])
+    if cfg["check_only"]:
+        write_report()
+        return result
+
+    if not workers:
+        message = f"لا توجد بيانات عاملين تحت صف العناوين {info['header_row']} في الورقة «{info['sheet']}»."
+        if info["missing_formula_count"]:
+            message += " توجد معادلات بلا نتائج محفوظة. أعد الحساب في Excel واحفظ المصنف."
+        raise ValueError(message)
+
+    cfg = resolve_source_columns(cfg, info, choose_column)
+    if cfg is None:
+        return dict(result, cancelled=True)
+    hidden = info["hidden_workers"]
+    selected = workers if cfg["include_hidden_rows"] else [w for w in workers if w["_row"] not in hidden]
+    missing_filters = list(dict.fromkeys(f["field"] for f in cfg["filters"] if f["field"] not in headers))
+    if missing_filters:
+        raise ValueError("حقول التصفية غير موجودة في الورقة: " + "، ".join(missing_filters))
+    rows = D.apply_filters(selected, cfg["filters"])
     if not rows:
         raise ValueError("لا توجد صفوف تطابق شروط التصفية")
     if len(rows) != len(workers):
@@ -1002,6 +1318,22 @@ def run(excel, output=None, cfg=None, log=print, progress=None):
 
     split = cfg["split_by"] if cfg["split_by"] in headers else ""
     parts = D.split_groups(rows, split) if split else {None: rows}
+    targets = output_paths(base, parts, resolve_conflicts)
+    if targets is None:
+        return dict(result, cancelled=True)
+    color_groups = 0
+    if cfg["group_by_header_color"]:
+        sections, cfg, color_groups = apply_header_colors(sections, info, cfg)
+    preview = {
+        "info": info, "count": len(rows), "total": len(workers),
+        "hidden_included": sum(worker["_row"] in hidden for worker in rows),
+        "files": targets, "color_groups": color_groups, "color_enabled": cfg["group_by_header_color"],
+    }
+    if confirm_export and not confirm_export(preview):
+        return dict(result, cancelled=True)
+    apply_settings(cfg)
+    if cfg["check_report"]:
+        write_report()
     done_so_far = [0]
     if progress:
         progress(0, len(rows))
@@ -1009,9 +1341,7 @@ def run(excel, output=None, cfg=None, log=print, progress=None):
     def step(n):
         done_so_far[0] += n
         progress(done_so_far[0], len(rows))
-    for key, subset in parts.items():
-        out = base if key is None else (
-            str(Path(base).with_suffix("")) + "_" + D.safe_filename(key) + ".pdf")
+    for out, subset in zip(targets, parts.values()):
         masked = D.apply_masks(subset, cfg["mask"], cfg["mask_char"])
         pages = _make_pdf(masked, headers, sections, font, bold, out, cfg, step if progress else None)
         result["files"].append(out)
@@ -1026,6 +1356,7 @@ def main():
     ap.add_argument("excel", help="input file: .xlsx .xlsm .xls .csv .tsv .txt")
     ap.add_argument("-o", "--output", help="output PDF (default: <excel name>_profiles.pdf)")
     ap.add_argument("--settings", help="settings file (default: settings.json next to the script)")
+    ap.add_argument("--page-size", choices=("A5", "A4"), help="paper size (default: A5)")
     ap.add_argument("--sheet", help="sheet name (default: first sheet)")
     ap.add_argument("--font", help="path to a TTF font with Arabic support")
     ap.add_argument("--bold-font", help="path to the bold TTF (optional)")
@@ -1046,6 +1377,10 @@ def main():
                     help="keep rows matching: 'H=value' 'H=a|b' 'H!=value' 'H~contains' 'H!~not' "
                          "'H^=starts' 'H?' (not empty) 'H!?' (empty); repeat for several (AND)")
     ap.add_argument("--split-by", metavar="HEADER", help="one PDF per value of this header")
+    ap.add_argument("--exclude-hidden", action="store_true", help="omit hidden worksheet rows from PDF output")
+    ap.add_argument("--group-by-header-color", action="store_true", help="group columns with the same XLSX header fill")
+    ap.add_argument("--source-column", action="append", metavar="FIELD=COLUMN",
+                    help="pick an ambiguous source column, or FIELD=* to mask all matching columns")
     ap.add_argument("--mask", action="append", metavar="'HEADER=N'",
                     help="show only the last N characters of a field (N=0 hides it), e.g. --mask 'الرقم الوطني=4'")
     ap.add_argument("--mask-char", help="character used for hidden digits (default •)")
@@ -1069,8 +1404,11 @@ def main():
     args = ap.parse_args()
 
     cfg = load_settings(args.settings)
-    if args.sheet: cfg["sheet"] = args.sheet
+    if args.sheet:
+        cfg["sheet"] = args.sheet
+        cfg["strict_sheet"] = True
     if args.css: cfg["css"] = args.css
+    if args.page_size: cfg["page_size"] = args.page_size
     if args.font: cfg["font"] = args.font
     if args.bold_font: cfg["bold_font"] = args.bold_font
     if args.fields: cfg["fields"] = [t for a in args.fields for t in a.split(",")]
@@ -1092,6 +1430,16 @@ def main():
         except ValueError as e:
             sys.exit(str(e))
     if args.split_by: cfg["split_by"] = args.split_by
+    if args.exclude_hidden: cfg["include_hidden_rows"] = False
+    if args.group_by_header_color: cfg["group_by_header_color"] = True
+    if args.source_column:
+        selections = dict(cfg.get("source_columns") or {})
+        for selection in args.source_column:
+            field, separator, column = selection.rpartition("=")
+            if not separator or not field.strip() or not column.strip():
+                ap.error("--source-column expects FIELD=COLUMN")
+            selections[field.strip()] = column.strip().upper()
+        cfg["source_columns"] = selections
     if args.mask:
         cfg["mask"] = dict(cfg.get("mask") or {})
         for m in args.mask:

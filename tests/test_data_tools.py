@@ -134,3 +134,67 @@ def test_missing_lists_sheet_returns_none(tmp_path):
 def test_unsupported_file_type(tmp_path):
     with pytest.raises(ValueError):
         D.file_kind(tmp_path / "x.pdf")
+
+
+def test_descending_sort_keeps_blank_primary_and_secondary_values_last():
+    rows = [{"first": "A", "second": ""}, {"first": "", "second": "5"},
+            {"first": "A", "second": "2"}, {"first": "A", "second": "10"},
+            {"first": "B", "second": ""}]
+    assert D.sort_workers(rows, ["first", "second"], desc=True) == [
+        rows[4], rows[3], rows[2], rows[0], rows[1]
+    ]
+
+
+def test_workbook_review_reports_source_columns_and_formula_cells(tmp_path):
+    from openpyxl.styles import PatternFill
+
+    path = tmp_path / "review.xlsx"
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "العاملون"
+    ws.append(["قائمة العاملين"])
+    ws.append(["الاسم الثلاثي", "الموبايل", "المو\u200bبايل", "الرقم الوطني", "القسم"])
+    ws["B2"].fill = ws["E2"].fill = PatternFill("solid", fgColor="36A674")
+    ws.append(["عامل مثال", 933111222, "0933999888", 123456789, "=A3"])
+    ws.append(["عامل مخفي", "0933999666", "", "00000000000", "المخبر"])
+    ws.row_dimensions[4].hidden = True
+    ws.auto_filter.ref = "A2:E4"
+    ws.auto_filter.add_filter_column(4, ["المخبر"])
+    wb.save(path)
+
+    info = D.load_table(path, known=KNOWN)
+    assert info["header_row"] == 2
+    assert info["header_colors"] == {"الموبايل": "#36A674", "القسم": "#36A674"}
+    assert info["hidden_workers"] == {4}
+    assert info["excel_filter"]
+    assert [option["column"] for option in info["header_sources"]["الموبايل"]] == ["B", "C"]
+    assert info["workers"][0]["الموبايل (2)"] == "0933999888"
+    text, _ = D.build_report(info, info["workers"], lambda worker: "", info["headers"])
+    assert "C2" in text and "U+200B" in text
+    assert "E3" in text and "معادلات بلا نتائج محفوظة" in text
+    assert "B3" in text and "D3" in text and "الأصفار الأولى" in text
+
+
+def test_invalid_xlsx_extension_and_read_limits(tmp_path, monkeypatch):
+    import workbook_checks as checks
+
+    wrong = tmp_path / "renamed.xlsx"
+    wrong.write_text("Name,Department\nExample,Lab\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="امتداده لا يطابق"):
+        D.sheet_names(wrong)
+
+    ordinary = tmp_path / "source.xlsx"
+    make_xlsx(ordinary, [["الاسم الثلاثي", "موبايل"], ["عامل مثال", "123"]])
+    monkeypatch.setattr(checks, "MAX_ROWS", 1)
+    with pytest.raises(ValueError, match="حجم الورقة"):
+        D.load_table(ordinary)
+
+
+def test_cancelled_read_never_returns_partial_table(tmp_path):
+    from workbook_checks import LoadCancelled
+
+    path = tmp_path / "source.csv"
+    path.write_text("Name,Department\nFirst,Lab\nSecond,Lab\n", encoding="utf-8")
+    checks = iter((False, False, False, True))
+    with pytest.raises(LoadCancelled):
+        D.load_table(path, cancelled=lambda: next(checks))

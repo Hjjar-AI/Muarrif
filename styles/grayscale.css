@@ -1,0 +1,21 @@
+/* Grayscale print */
+:root {
+  --primary: #151515;
+  --light: #ffffff;
+  --grey: #383838;
+  --line: #a6a6a6;
+  --muted: #666666;
+}
+@page { margin: 8mm 8mm 10mm 8mm; }
+.profile { layout: ledger; columns: 1; column-gap: 3mm; section-gap: 2.5mm; }
+.header { layout: underline; background: #ffffff; color: #000000; height: 15mm; }
+.header .subtitle { color: #383838; }
+.section-title { background: #ffffff; border-color: #777777; height: 8mm; font-size: 14pt; }
+.label { font-size: 11pt; }
+.value { font-size: 15pt; }
+.index { layout: register; columns: 1; row-height: 11mm; }
+.index-row { border-color: var(--line); }
+.summary-bar { background: #666666; }
+.missing { color: #252525; }
+.summary { columns: 1; }
+.summary-block { border-color: var(--line); }

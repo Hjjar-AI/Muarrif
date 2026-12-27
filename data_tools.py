@@ -15,6 +15,10 @@ import unicodedata
 from collections import Counter
 from pathlib import Path
 
+from openpyxl.utils.cell import get_column_letter
+
+from workbook_checks import check_cancel, check_file_size, check_sheet_size, open_excel, read_excel
+
 # ---------------------------------------------------------------------------
 # text helpers
 # ---------------------------------------------------------------------------
@@ -60,17 +64,17 @@ def file_kind(path):
     raise ValueError(f"نوع الملف غير مدعوم: {ext}  (المدعوم: xlsx, xlsm, xls, csv, tsv, txt)")
 
 
-def sheet_names(path):
+def sheet_names(path, cancelled=None):
     kind = file_kind(path)
+    check_cancel(cancelled)
+    check_file_size(path)
     if kind == "xlsx":
-        import openpyxl
-        wb = openpyxl.load_workbook(path, read_only=True)
-        names = list(wb.sheetnames)
-        wb.close()
-        return names
+        with open_excel(path, cancelled) as workbook:
+            return [sheet.title for sheet in workbook.worksheets]
     if kind == "xls":
         xlrd = _need_xlrd()
-        return xlrd.open_workbook(path, on_demand=True).sheet_names()
+        with xlrd.open_workbook(path, on_demand=True) as workbook:
+            return workbook.sheet_names()
     return [Path(path).stem]
 
 
@@ -84,35 +88,54 @@ def _need_xlrd():
 
 
 def read_rows(path, sheet=None):
-    """-> (rows, sheet_title)"""
+    """Read rows and the sheet title for callers that do not use source metadata."""
+    rows, title, _ = read_source(path, sheet)
+    return rows, title
+
+
+def read_source(path, sheet=None, header_row=0, cancelled=None, strict_sheet=False):
     kind = file_kind(path)
+    check_cancel(cancelled)
+    check_file_size(path)
     if kind == "xlsx":
-        import openpyxl
-        wb = openpyxl.load_workbook(path, data_only=True)
-        ws = wb[sheet] if sheet and sheet in wb.sheetnames else wb.worksheets[0]
-        return [list(r) for r in ws.iter_rows(values_only=True)], ws.title
+        return read_excel(path, sheet, header_row, cancelled, strict_sheet)
     if kind == "xls":
         xlrd = _need_xlrd()
-        book = xlrd.open_workbook(path)
-        sh = book.sheet_by_name(sheet) if sheet and sheet in book.sheet_names() else book.sheet_by_index(0)
-        rows = []
-        for r in range(sh.nrows):
-            row = []
-            for c in range(sh.ncols):
-                cell = sh.cell(r, c)
-                v = cell.value
-                if cell.ctype == xlrd.XL_CELL_DATE:
-                    try:
-                        v = xlrd.xldate.xldate_as_datetime(v, book.datemode)
-                    except Exception:
-                        pass
-                elif cell.ctype in (xlrd.XL_CELL_EMPTY, xlrd.XL_CELL_BLANK):
-                    v = None
-                elif cell.ctype == xlrd.XL_CELL_BOOLEAN:
-                    v = bool(v)
-                row.append(v)
-            rows.append(row)
-        return rows, sh.name
+        try:
+            with xlrd.open_workbook(path, on_demand=True, formatting_info=True) as book:
+                names = book.sheet_names()
+                if strict_sheet and sheet and sheet not in names:
+                    raise ValueError(f"الورقة غير موجودة: {sheet}")
+                sh = book.sheet_by_name(sheet) if sheet in names else book.sheet_by_index(0)
+                check_sheet_size(sh.nrows, sh.ncols)
+                rows, colors = [], {}
+                for r in range(sh.nrows):
+                    check_cancel(cancelled)
+                    row = []
+                    for cell in sh.row(r):
+                        value = cell.value
+                        if cell.ctype == xlrd.XL_CELL_DATE:
+                            try:
+                                value = xlrd.xldate.xldate_as_datetime(value, book.datemode)
+                            except ValueError:
+                                pass
+                        elif cell.ctype in (xlrd.XL_CELL_EMPTY, xlrd.XL_CELL_BLANK):
+                            value = None
+                        elif cell.ctype == xlrd.XL_CELL_BOOLEAN:
+                            value = bool(value)
+                        row.append(value)
+                    rows.append(row)
+                    if r + 1 == header_row or (not header_row and r < 30):
+                        fills = []
+                        for c in range(sh.row_len(r)):
+                            pattern = book.xf_list[sh.cell_xf_index(r, c)].background
+                            rgb = book.colour_map.get(pattern.pattern_colour_index)
+                            fills.append("#%02X%02X%02X" % rgb if rgb and pattern.fill_pattern == 1 else None)
+                        colors[r + 1] = fills
+                hidden = {index + 1 for index, row in sh.rowinfo_map.items() if row.hidden}
+                return rows, sh.name, {"hidden_rows": hidden, "row_colors": colors}
+        except xlrd.XLRDError as error:
+            raise ValueError("تعذرت قراءة ملف XLS. إذا كان تالفاً أو محمياً، احفظ نسخة XLSX غير مشفرة.") from error
     # csv / tsv / txt  (values stay text: leading zeros are kept)
     raw = Path(path).read_bytes()
     text = None
@@ -129,8 +152,13 @@ def read_rows(path, sheet=None):
         dialect = csv.Sniffer().sniff(sample, delimiters=",;\t|")
     except csv.Error:
         dialect = csv.excel
-    rows = [row for row in csv.reader(io.StringIO(text), dialect)]
-    return rows, Path(path).stem
+    rows, width = [], 0
+    for number, row in enumerate(csv.reader(io.StringIO(text), dialect), start=1):
+        check_cancel(cancelled)
+        width = max(width, len(row))
+        check_sheet_size(number, width)
+        rows.append(row)
+    return rows, Path(path).stem, {}
 
 
 # ---------------------------------------------------------------------------
@@ -165,6 +193,16 @@ def detect_header_row(rows, known_norm, aliases_norm, limit=30):
 
 
 def match_headers(raw_headers, known, aliases, fuzzy=True):
+    headers, notes, _ = header_matches(raw_headers, known, aliases, fuzzy)
+    return headers, notes
+
+
+def visible_heading(value):
+    return "".join(f"[U+{ord(char):04X}]" if unicodedata.category(char) == "Cf" else char
+                   for char in str(value or ""))
+
+
+def header_matches(raw_headers, known, aliases, fuzzy=True):
     """
     Rename each Excel header to the program's canonical name when it is the same word with a
     different spelling (hamza, ya/alef maqsura, ta marbuta, spaces, diacritics), is listed in
@@ -176,7 +214,8 @@ def match_headers(raw_headers, known, aliases, fuzzy=True):
     notes, result, taken = [], [], set()
     pending_fuzzy = []
     for idx, h in enumerate(raw_headers):
-        h = "" if h is None else re.sub(r"\s+", " ", str(h)).strip()
+        h = "" if h is None else "".join(char for char in str(h) if unicodedata.category(char) != "Cf")
+        h = re.sub(r"\s+", " ", h).strip()
         if not h:
             result.append("")
             continue
@@ -208,54 +247,96 @@ def match_headers(raw_headers, known, aliases, fuzzy=True):
                 notes.append(("fuzzy", h, new))
                 result[idx] = new
                 taken.add(new)
-    # duplicates
-    seen = Counter()
-    final = []
-    for h in result:
-        if not h:
+    # Keep all source columns, with unique labels and their canonical group recorded.
+    first_names = {}
+    original_keys = {norm(h) for h in result if h}
+    used = set()
+    final, sources = [], {}
+    for position, title in enumerate(result, start=1):
+        if not title:
             final.append("")
             continue
-        seen[h] += 1
-        if seen[h] > 1:
-            new = f"{h} ({seen[h]})"
-            while new in seen:
-                new += "'"
-            notes.append(("duplicate", h, new))
-            seen[new] += 1
-            final.append(new)
-        else:
-            final.append(h)
-    return final, notes
+        key = norm(title)
+        canonical = first_names.setdefault(key, title)
+        name = canonical
+        if canonical in used:
+            number = 2
+            while True:
+                candidate = f"{canonical} ({number})"
+                if candidate not in used and norm(candidate) not in original_keys:
+                    name = candidate
+                    break
+                number += 1
+        if name != canonical:
+            notes.append(("duplicate", canonical, name))
+        final.append(name)
+        used.add(name)
+        sources.setdefault(canonical, []).append({
+            "field": name,
+            "column": get_column_letter(position),
+            "heading": visible_heading(raw_headers[position - 1]),
+        })
+    return final, notes, sources
 
 
-def load_table(path, sheet=None, header_row=0, known=(), aliases=None, fuzzy=True):
-    """
-    -> dict(headers, workers, sheet, header_row (1-based), notes, rows_total)
-    each worker is {header: text, "_row": excel row number}
-    """
-    rows, title = read_rows(path, sheet)
+def load_table(path, sheet=None, header_row=0, known=(), aliases=None, fuzzy=True, cancelled=None, strict_sheet=False):
+    """Load logical cell values and retain source coordinates for workbook review."""
+    rows, title, metadata = read_source(path, sheet, header_row, cancelled, strict_sheet)
     known_norm = {norm(k) for k in known}
     alias_norm = {norm(a) for a in (aliases or {})}
     if header_row and header_row > 0:
-        hi = min(header_row - 1, max(0, len(rows) - 1))
+        if header_row > len(rows):
+            raise ValueError(f"لا توجد عناوين في الصف {header_row}")
+        hi = header_row - 1
         auto = False
     else:
         hi = detect_header_row(rows, known_norm, alias_norm) if rows else 0
         auto = True
     raw_headers = rows[hi] if rows else []
-    headers, notes = match_headers(raw_headers, known, aliases, fuzzy)
+    headers, notes, sources = header_matches(raw_headers, known, aliases, fuzzy)
+    issues = {
+        "عناوين تحوي محارف غير مرئية": [],
+        "عناوين متشابهة من أعمدة مختلفة": [],
+        "معادلات بلا نتائج محفوظة (أعد الحساب في Excel واحفظ الملف)": [],
+        "معرّفات أو هواتف رقمية قد تفقد الأصفار الأولى (استخدم خلايا نصية)": [],
+    }
+    invisible, duplicates, formulas, numeric = issues.values()
+    for column, heading in enumerate(raw_headers, start=1):
+        if any(unicodedata.category(char) == "Cf" for char in str(heading or "")):
+            invisible.append(f"{title}!{get_column_letter(column)}{hi + 1}: {visible_heading(heading)}")
+    for canonical, choices in sources.items():
+        if len(choices) > 1:
+            locations = "، ".join(f"{item['column']} «{item['heading']}»" for item in choices)
+            duplicates.append(f"{title}: {canonical} ← {locations}")
+
     workers = []
+    number_columns = [(index, field) for index, field in enumerate(headers)
+                      if any(part in field for part in ("الرقم الوطني", "موبايل", "هاتف", "جوال"))]
+    hidden = metadata.get("hidden_rows", set())
+    uncached = metadata.get("uncached_formulas", {})
+    hidden_workers = set()
     for off, row in enumerate(rows[hi + 1:], start=hi + 2):
-        rec = {}
-        for h, v in zip(headers, row):
-            if h:
-                rec[h] = fmt(v)
+        check_cancel(cancelled)
+        missing = [col for col in uncached.get(off, ()) if col <= len(headers) and headers[col - 1]]
+        for col in missing:
+            formulas.append(f"{title}!{get_column_letter(col)}{off}: {headers[col - 1]}")
+        rec = {h: fmt(v) for h, v in zip(headers, row) if h}
         if not any(rec.values()):
             continue
+        for index, field in number_columns:
+            if index < len(row) and type(row[index]) in (int, float):
+                numeric.append(f"{title}!{get_column_letter(index + 1)}{off}: {field}")
+        if off in hidden:
+            hidden_workers.add(off)
         rec["_row"] = off
         workers.append(rec)
+    colors = metadata.get("row_colors", {}).get(hi + 1, ())
+    header_colors = {header: color for header, color in zip(headers, colors) if header and color}
     return {"headers": [h for h in headers if h], "workers": workers, "sheet": title,
-            "header_row": hi + 1, "header_auto": auto, "notes": notes}
+            "header_row": hi + 1, "header_auto": auto, "notes": notes,
+            "issues": issues, "header_sources": sources, "header_colors": header_colors,
+            "hidden_workers": hidden_workers, "excel_filter": metadata.get("excel_filter", False),
+            "missing_formula_count": len(formulas)}
 
 
 # ---------------------------------------------------------------------------
@@ -321,15 +402,15 @@ def sort_workers(workers, keys, desc=False):
     if not keys:
         return workers
 
-    def k(w):
-        out = []
-        for key in keys:
-            v = w.get(key, "")
-            parts = _natural(v)
-            # empty values last; numbers before text
-            out.append((v == "", [(0, p) if isinstance(p, int) else (1, p) for p in parts]))
-        return out
-    return sorted(workers, key=k, reverse=bool(desc))
+    ordered = list(workers)
+    for field in reversed(keys):
+        def sort_key(worker):
+            value = worker.get(field, "")
+            parts = [(0, part) if isinstance(part, int) else (1, part) for part in _natural(value)]
+            return (value == "") != bool(desc), parts
+
+        ordered.sort(key=sort_key, reverse=bool(desc))
+    return ordered
 
 
 def split_groups(workers, field):
@@ -493,6 +574,14 @@ def build_report(info, workers, name_of, headers, extra=None, info_lines=None, r
              "duplicate": "عنوان مكرر"}
     section("العناوين التي تمت مطابقتها أو إعادة تسميتها",
             [f"{kinds[k]}: «{a}» ← «{b}»" for k, a, b in info["notes"]])
+    for title, lines in info.get("issues", {}).items():
+        section(title, lines)
+    hidden = info.get("hidden_workers", set())
+    if hidden:
+        section("صفوف عاملين مخفية في Excel", [f"صف {row}" for row in sorted(hidden)])
+    if info.get("excel_filter"):
+        L.append("توجد تصفية محفوظة في Excel؛ تقرير الفحص يشمل الورقة كاملة.")
+
 
     section("صفوف بلا اسم", [f"صف {w['_row']}" for w in workers
                               if not w.get("الاسم الثلاثي") and not w.get("الاسم الاول")])
