@@ -125,7 +125,7 @@ python profiles_gui.py
 - **تضمين الصفوف المخفية في Excel** is on by default for compatibility. Turn it off to omit saved hidden rows from PDFs. The export confirmation shows the exact worker count and destination filenames. The check report still covers the full worksheet.
 - **التجميع حسب لون عناوين Excel** is off by default. Turn it on to group visible fields whose header cells have the same solid fill. Uncolored fields keep their current groups. The override changes the exported layout without replacing the saved manual layout.
 - When several source columns match a filter, split field, or mask, choose by Excel column letter. The CLI supports `--source-column 'FIELD=B'`, or `FIELD=*` to mask all matching columns when that field is only used for masking.
-- Loading runs in the background and can be cancelled. The app limits files to 50 MiB, expanded XLSX contents to 250 MiB, and worksheets to 100,000 rows, 256 columns, or two million cells.
+- Loading runs in the background and can be cancelled. The app limits files to 50 MiB, expanded XLSX contents to 250 MiB, and worksheets to 100,000 rows or two million cells. XLSX loading ignores formatting beyond the last value in each row. Legacy workbook and text imports allow up to 256 columns.
 
 The alternate styles change how fields, headings, and index entries are laid out.
 

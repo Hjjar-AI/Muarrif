@@ -198,3 +198,43 @@ def test_cancelled_read_never_returns_partial_table(tmp_path):
     checks = iter((False, False, False, True))
     with pytest.raises(LoadCancelled):
         D.load_table(path, cancelled=lambda: next(checks))
+
+
+def test_xlsx_limits_ignore_trailing_excel_formatting(tmp_path):
+    from openpyxl.styles import PatternFill
+
+    path = tmp_path / "formatted_sheet.xlsx"
+    workbook = openpyxl.Workbook()
+    sheet = workbook.active
+    sheet.append(["الاسم الثلاثي", "الموبايل"])
+    sheet.append(["عامل مثال", "0933111222"])
+    fill = PatternFill("solid", fgColor="92D050")
+    sheet["XFD2"].fill = fill
+    sheet["Z500000"].fill = fill
+    workbook.save(path)
+
+    table = D.load_table(path, known=KNOWN)
+    assert len(table["workers"]) == 1
+    assert table["workers"][0]["الموبايل"] == "0933111222"
+
+
+def test_xlsx_allows_wide_data_without_counting_a_global_rectangle(tmp_path, monkeypatch):
+    import workbook_checks
+
+    path = tmp_path / "wide.xlsx"
+    workbook = openpyxl.Workbook()
+    sheet = workbook.active
+    sheet.append(["الاسم الثلاثي", "الموبايل"])
+    sheet.cell(1, 300, "القسم")
+    sheet.append(["عامل مثال", "0933111222"])
+    sheet.append(["عامل آخر", "0933111555"])
+    workbook.save(path)
+
+    monkeypatch.setattr(workbook_checks, "MAX_CELLS", 304)
+    table = D.load_table(path, known=KNOWN)
+    assert table["headers"] == ["الاسم الثلاثي", "الموبايل", "القسم"]
+    assert len(table["workers"]) == 2
+
+    monkeypatch.setattr(workbook_checks, "MAX_CELLS", 303)
+    with pytest.raises(ValueError, match="304.*303"):
+        D.load_table(path, known=KNOWN)

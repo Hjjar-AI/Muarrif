@@ -63,7 +63,7 @@ class App(tk.Tk, _DragAndDrop):
         self.tree_font = (family, 11)
         self.bold_font = (*self.tree_font, "bold")
         if sys.platform.startswith("linux"):
-            for name in ("TkDefaultFont", "TkTextFont", "TkHeadingFont", "TkMenuFont"):
+            for name in ("TkDefaultFont", "TkTextFont", "TkHeadingFont", "TkMenuFont", "TkCaptionFont"):
                 tkfont.nametofont(name, root=self).configure(family=family)
         self.protocol("WM_DELETE_WINDOW", self.close_window)
         self.cfg = mp.load_settings()
@@ -127,7 +127,11 @@ class App(tk.Tk, _DragAndDrop):
 
     def dialog(self, method, title, text, **options):
         options.setdefault("parent", self)
-        return method(title, self.display(text), **options)
+        if self.display.legacy_linux:
+            font_name = "TkCaptionFont" if method.__module__ == messagebox.__name__ else "TkDefaultFont"
+            font = tkfont.nametofont(font_name, root=self)
+            text = self.wrap_display(text, font, self.winfo_fpixels("2.7i"))
+        return method(title, text, **options)
 
     def decorate(self, parent):
         for widget in parent.winfo_children():
@@ -140,18 +144,21 @@ class App(tk.Tk, _DragAndDrop):
 
     def draw_status(self, *_):
         width = max(250, self.status_label.winfo_width() - 8)
+        self.status_label.configure(text=self.wrap_display(self.status.get(), self.status_font, width))
+
+    def wrap_display(self, text, font, width):
         lines = []
-        for paragraph in self.status.get().splitlines():
+        for paragraph in text.splitlines():
             line = ""
             for word in paragraph.split():
                 proposal = f"{line} {word}".strip()
-                if line and self.status_font.measure(self.display(proposal)) > width:
+                if line and font.measure(self.display(proposal)) > width:
                     lines.append(line)
                     line = word
                 else:
                     line = proposal
             lines.append(line)
-        self.status_label.configure(text=self.display("\n".join(lines)))
+        return self.display("\n".join(lines))
 
     def scroll_tab(self, notebook, title):
         page = ttk.Frame(notebook)

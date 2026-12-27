@@ -181,3 +181,16 @@ def test_gui_starts_when_optional_drag_and_drop_cannot_load(monkeypatch, request
     monkeypatch.setattr(profiles_gui, "TkinterDnD", SimpleNamespace(require=missing_native_library))
     window = request.getfixturevalue("app")
     assert "اسحبه" not in window.status.get()
+
+
+def test_arabic_dialog_wraps_before_reordering(app):
+    from tkinter import font as tkfont
+
+    message = ("تعذر تحميل الورقة:\nحجم الورقة يتجاوز حد القراءة.\n"
+               "انسخ البيانات المطلوبة إلى ورقة أصغر.")
+    font = tkfont.nametofont("TkDefaultFont", root=app)
+    narrower_than_message = font.measure(app.display("حجم الورقة يتجاوز حد القراءة.")) - 1
+    lines = app.wrap_display(message, font, narrower_than_message).splitlines()
+    assert lines[0] == app.display("تعذر تحميل الورقة:")
+    assert app.display("حجم الورقة") in lines[1]
+    assert len(lines) > 3

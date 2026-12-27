@@ -40,10 +40,17 @@ def check_file_size(path):
         raise ValueError("حجم الملف يتجاوز 50 ميغابايت. احفظ البيانات المطلوبة في ملف أصغر.")
 
 
-def check_sheet_size(rows, columns):
-    if rows > MAX_ROWS or columns > MAX_COLUMNS or rows * columns > MAX_CELLS:
-        raise ValueError("حجم الورقة يتجاوز حد القراءة (100,000 صف، 256 عموداً، أو مليونا خلية). "
-                         "انسخ البيانات المطلوبة إلى ورقة أصغر.")
+def check_sheet_size(rows, columns, cells=None):
+    if rows > MAX_ROWS:
+        reason = f"توجد بيانات في الصف {rows:,}. الحد: {MAX_ROWS:,}."
+    elif cells is None and columns > MAX_COLUMNS:
+        reason = f"عدد الأعمدة: {columns:,}. الحد لهذا التنسيق: {MAX_COLUMNS:,}."
+    elif (rows * columns if cells is None else cells) > MAX_CELLS:
+        count = rows * columns if cells is None else cells
+        reason = f"عدد الخلايا المطلوبة للقراءة: {count:,}. الحد: {MAX_CELLS:,}."
+    else:
+        return
+    raise ValueError(f"حجم الورقة يتجاوز حد القراءة.\n{reason}\nانسخ البيانات المطلوبة إلى ورقة أصغر.")
 
 
 @contextmanager
@@ -73,7 +80,7 @@ def open_excel(path, cancelled=None):
         raise ValueError("تعذرت قراءة بنية مصنف Excel. افتحه في Excel واحفظ نسخة جديدة.") from error
     try:
         yield workbook
-    except (KeyError, ParseError, DefusedXmlException, BadZipFile) as error:
+    except (KeyError, IndexError, ParseError, DefusedXmlException, BadZipFile) as error:
         raise ValueError("تعذرت قراءة محتويات الورقة. افتح المصنف في Excel واحفظ نسخة جديدة.") from error
     finally:
         workbook.close()
@@ -83,7 +90,8 @@ def sheet_metadata(workbook, sheet, cancelled):
     """Scan bounded worksheet XML for hidden rows and formulas without saved results."""
     hidden, uncached = set(), {}
     auto_filter = False
-    height = width = 0
+    widths = {}
+    row = cells = 0
     # ReadOnlyWorksheet exposes the part path used by its own streaming reader.
     with workbook._archive.open(sheet._worksheet_path) as stream:
         sheet_data = None
@@ -92,25 +100,36 @@ def sheet_metadata(workbook, sheet, cancelled):
                 sheet_data = element
             elif event == "end" and element.tag == MAIN + "row":
                 check_cancel(cancelled)
-                row = int(element.get("r", height + 1))
-                height = max(height, row)
-                if element.get("hidden") in ("1", "true"):
-                    hidden.add(row)
-                column = 0
+                row = int(element.get("r", row + 1))
+                column = width = 0
                 for cell in element.iterfind(MAIN + "c"):
                     address = cell.get("r")
                     column = column_index_from_string(coordinate_from_string(address)[0]) if address else column + 1
-                    width = max(width, column)
-                    check_sheet_size(height, width)
-                    if cell.find(MAIN + "f") is not None:
-                        result = cell.find(MAIN + "v")
-                        if result is None or (result.text is None and cell.get("t") != "str"):
-                            uncached.setdefault(row, []).append(column)
-                check_sheet_size(height, width)
+                    result = cell.find(MAIN + "v")
+                    inline = cell.find(MAIN + "is")
+                    missing = cell.find(MAIN + "f") is not None and (
+                        result is None or (result.text is None and cell.get("t") != "str")
+                    )
+                    if missing:
+                        uncached.setdefault(row, []).append(column)
+                    value = result.text if result is not None else None
+                    if value is not None and cell.get("t") == "s":
+                        value = sheet._shared_strings[int(value)]
+                    inline_text = inline is not None and any(t.text and t.text.strip()
+                                                              for t in inline.iter(MAIN + "t"))
+                    if missing or (value is not None and str(value).strip()) or inline_text:
+                        width = max(width, column)
+                if width:
+                    if element.get("hidden") in ("1", "true"):
+                        hidden.add(row)
+                    cells += width
+                    check_sheet_size(row, width, cells=cells)
+                    widths[row] = width
                 sheet_data.remove(element)
             elif event == "end" and element.tag == MAIN + "autoFilter":
                 auto_filter = bool(len(element))
-    return {"hidden_rows": hidden, "uncached_formulas": uncached, "excel_filter": auto_filter}
+    return {"hidden_rows": hidden, "uncached_formulas": uncached, "excel_filter": auto_filter,
+            "row_widths": widths}
 
 
 def theme_colors(workbook):
@@ -156,11 +175,14 @@ def read_excel(path, name, header_row, cancelled, strict_sheet):
         sheet = workbook[name] if name in names else sheets[0]
         metadata = sheet_metadata(workbook, sheet, cancelled)
         rows, colors = [], {}
+        widths = metadata.pop("row_widths")
+        if not widths:
+            return rows, sheet.title, metadata
         theme = theme_colors(workbook)
         sheet.reset_dimensions()
-        for row_number, cells in enumerate(sheet.iter_rows(), start=1):
+        for row_number, cells in enumerate(sheet.iter_rows(max_row=max(widths)), start=1):
             check_cancel(cancelled)
-            check_sheet_size(row_number, len(cells))
+            cells = cells[:widths.get(row_number, 0)]
             rows.append([cell.value for cell in cells])
             if row_number == header_row or (not header_row and row_number <= 30):
                 colors[row_number] = [fill_color(cell, theme) for cell in cells]
