@@ -371,3 +371,12 @@ def test_gui_filter_dialog_roundtrips_an_arabic_header_and_mixed_text(app):
     assert app.filters == [{"field": "القسم", "op": "contains", "value": "مختبر IT 2"}]
     row, = app.filter_tree.get_children()
     assert app.filter_tree.item(row, "text") == app.display("القسم")
+
+
+def test_gui_defaults_to_damascus_editorial_and_keeps_custom_style_selection(app):
+    default_css = mp.resolve_css({})
+    assert app.css.get() == default_css
+    assert app.current_cfg()["css"] == ""
+    classic = str(mp.APP_DIR / "styles" / "classic-blue.css")
+    app.css.set(classic)
+    assert app.current_cfg()["css"] == classic

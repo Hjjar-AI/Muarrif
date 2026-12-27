@@ -84,6 +84,7 @@ def test_check_only_writes_report(staff, tmp_path):
 
 
 @pytest.mark.parametrize("size,width,height,style", [
+    ("A5", 148, 210, None), ("A4", 210, 297, None),
     ("A5", 148, 210, "style.css"), ("A4", 210, 297, "style.css"),
     ("A5", 148, 210, "styles/grayscale.css"), ("A5", 148, 210, "styles/open.css"),
     ("A5", 148, 210, "styles/rounded-border.css"), ("A4", 210, 297, "styles/rounded-border.css"),
@@ -95,7 +96,7 @@ def test_paper_size_and_long_value_pagination(tmp_path, size, width, height, sty
     source.write_text('الاسم الثلاثي,ملاحظات\n"محمد أحمد عبد الرحمن",'
                       '"'+ "\n".join(f"Record {i:03d}" for i in range(65)) + '"\n', encoding="utf-8")
     out = tmp_path / "pages.pdf"
-    css = str(Path(mp.APP_DIR) / style)
+    css = str(Path(mp.APP_DIR) / style) if style else ""
     mp.run(source, out, cfg(page_size=size, css=css, summary=True), log=lambda message: None)
     result = pypdf.PdfReader(out)
     first_profile = result.get_destination_page_number(result.outline[0])
@@ -105,6 +106,8 @@ def test_paper_size_and_long_value_pagination(tmp_path, size, width, height, sty
     for page in result.pages:
         assert float(page.mediabox.width) * 25.4 / 72 == pytest.approx(width, abs=0.02)
         assert float(page.mediabox.height) * 25.4 / 72 == pytest.approx(height, abs=0.02)
+        if style is None:
+            assert len(page.images) == 1
     credit = "أُنشئ باستخدام تطبيق مُعَرِّف، طوّره د. محمد علي حجار بمساعدة الذكاء الاصطناعي"
 
     def without_spacing_or_marks(text):

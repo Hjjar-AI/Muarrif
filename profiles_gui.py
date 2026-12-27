@@ -72,7 +72,7 @@ class App(tk.Tk, _DragAndDrop):
         self.recent = tk.StringVar()
         self.page_size = tk.StringVar(value=self.cfg["page_size"])
         self.sheet = tk.StringVar(value=self.cfg["sheet"])
-        self.css = tk.StringVar(value=self.cfg["css"] or str(mp.STYLE_FILE))
+        self.css = tk.StringVar(value=mp.resolve_css(self.cfg))
         self.hide_empty = tk.BooleanVar(value=self.cfg["hide_empty"])
         self.header_row = tk.StringVar(value=str(self.cfg.get("header_row") or 0))
         self.loaded_header_row = self.header_row.get()
@@ -1021,7 +1021,7 @@ class App(tk.Tk, _DragAndDrop):
         lay = self.collect_layout() if self.tree.get_children("") else {}
         cfg.update(lay)
         cfg.update(
-            css="" if os.path.abspath(self.css.get()) == str(mp.STYLE_FILE) else self.css.get(),
+            css="" if os.path.abspath(self.css.get()) == mp.resolve_css({}) else self.css.get(),
             hide_empty=bool(self.hide_empty.get()),
             sheet=self.sheet.get(),
             fields=[],

@@ -1,0 +1,31 @@
+/* Damascus Editorial — open sections and a faint, side-cropped Syrian eagle. */
+:root {
+  --primary: #094239;
+  --deep-green: #002623;
+  --gold: #b8a678;
+  --grey: #525653;
+  --text: #161918;
+}
+
+@page {
+  margin: 12mm 13mm 11mm 10mm;
+  right-rail-color: var(--primary);
+  right-rail-accent-color: var(--gold);
+  watermark: syrian-eagle;
+}
+.profile { layout: plain; columns: 2; column-gap: 5mm; section-gap: 3.5mm; }
+.header { layout: underline; color: var(--deep-green); height: 24mm; font-size: 22pt; }
+.header .subtitle { color: var(--grey); }
+.back-button { layout: rounded; background: #f1ede4; color: var(--deep-green); }
+.section-title { background: transparent; color: var(--primary); border-color: var(--gold); height: 8mm; font-size: 15.5pt; }
+.label { font-size: 11pt; }
+.value { font-size: 15pt; }
+.field { border-color: transparent; }
+
+.index { layout: list; columns: 1; row-height: 13mm; }
+.index-rule { border-color: var(--gold); }
+.index-row { border-color: #d7cebb; }
+.index-row.alt { background: transparent; }
+.index-job { color: var(--grey); }
+.summary-block-title { background: #f1ede4; }
+.summary-bar { background: var(--primary); }

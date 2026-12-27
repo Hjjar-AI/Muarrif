@@ -240,3 +240,12 @@ def test_filtered_pdf_has_a_separate_full_sheet_report(tmp_path):
     pdf = pypdf.PdfReader(result["files"][0])
     assert len(pdf.outline) == 1
     assert "ظاهر" in pdf.outline[0].title
+
+
+def test_damascus_editorial_is_default_and_classic_blue_can_still_be_selected():
+    default_css = mp.resolve_css({})
+    assert Path(default_css).name == "00-damascus-editorial.css"
+    assert mp.Style.load(default_css).text("@page", "watermark", "") == "syrian-eagle"
+    classic = str(mp.APP_DIR / "styles" / "classic-blue.css")
+    assert mp.resolve_css({"css": classic}) == classic
+    assert mp.Style.load(classic).color(".header", "background") == (31, 78, 121)

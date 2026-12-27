@@ -1,0 +1,33 @@
+/* Syrian Identity — Muarrif's default PDF design.
+   Palette reference: MIYAAR by obeida amin
+   https://www.figma.com/community/file/1693297347612092715/miyaar-design-system
+*/
+:root {
+  --primary: #094239;
+  --deep-green: #002623;
+  --gold: #b8a678;
+  --sand: #f1ede4;
+  --mist: #d8dfde;
+  --light: #f3f6f5;
+  --grey: #36394a;
+  --line: #b4c3c1;
+  --text: #1a1b25;
+  --muted: #565b62;
+}
+
+@page { margin: 10mm 8mm 11mm 8mm; border-color: var(--gold); border-radius: 2mm; }
+.profile { layout: cards; columns: 3; column-gap: 3mm; section-gap: 2.5mm; }
+.header { layout: rail; background: var(--deep-green); color: #ffffff; height: 15mm; font-size: 17pt; }
+.header .subtitle { color: #f1ede4; }
+.back-button { layout: rounded; background: var(--sand); color: var(--deep-green); }
+.section-title { layout: rounded; background: var(--mist); color: var(--deep-green); height: 8mm; font-size: 14pt; }
+.label { font-size: 11pt; }
+.value { font-size: 15.5pt; }
+.field { background: var(--light); }
+
+.index { layout: rail; columns: 2; column-gap: 4mm; row-height: 12.5mm; }
+.index-rule { border-color: var(--gold); }
+.index-row { background: var(--light); border-color: var(--gold); }
+.index-job { color: var(--grey); }
+.summary-block-title { background: var(--mist); }
+.summary-block { border-color: var(--line); }

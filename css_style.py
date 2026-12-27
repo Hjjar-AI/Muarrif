@@ -152,7 +152,7 @@ class Style:
 
     @classmethod
     def load(cls, user_css_path=None):
-        """built-in default first, then the user's file on top of it"""
+        """Load the built-in base rules, then apply the selected design."""
         texts = [DEFAULT_CSS]
         if user_css_path and Path(user_css_path).exists():
             texts.append(Path(user_css_path).read_text(encoding="utf-8"))

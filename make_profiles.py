@@ -264,6 +264,17 @@ class ProfilePDF(FPDF):
             gap = self.inner_rule_gap
             with self.local_context(draw_color=self.inner_rule, line_width=0.18):
                 self.rect(inset + gap, inset + gap, width - 2 * gap, height - 2 * gap)
+        if ST.text("@page", "watermark", "") == "syrian-eagle":
+            # Keep the emblem's center on the left edge at either paper size.
+            eagle_width = self.w * (190 / 148)
+            self.image(str(APP_DIR / "styles" / "syrian-eagle-watermark.png"),
+                       x=-eagle_width / 2, y=self.h * (56 / 210), w=eagle_width)
+        rail = ST.color("@page", "right-rail-color", None)
+        if rail:
+            rail_x = self.w - 6
+            fill_rect(self, rail, rail_x, 8, 1.8, self.h - 16)
+            accent = ST.color("@page", "right-rail-accent-color", None)
+            fill_rect(self, accent, rail_x, 8, 1.8, 17)
 
     def reserve_profile_footer(self):
         self.set_font("ar", "", self.credit_size)
@@ -902,6 +913,7 @@ HIDE_EMPTY = False
 
 SETTINGS_FILE = APP_DIR / "settings.json"
 STYLE_FILE = APP_DIR / "style.css"
+DEFAULT_STYLE_FILE = APP_DIR / "styles" / "00-damascus-editorial.css"
 DEFAULTS = {
     "css": "",               # path to a CSS design file ("" = style.css next to the script)
     "hide_empty": False,     # skip empty fields
@@ -971,6 +983,8 @@ def ensure_style_file():
 def resolve_css(cfg):
     if cfg.get("css"):
         return cfg["css"]
+    if DEFAULT_STYLE_FILE.is_file():
+        return str(DEFAULT_STYLE_FILE)
     ensure_style_file()
     return str(STYLE_FILE)
 
@@ -1470,7 +1484,7 @@ def main():
     ap.add_argument("--fields", nargs="+", metavar="HEADER",
                     help="print only these headers (exact or partial text; spaces with quotes, "
                          "or commas). Overrides settings.json")
-    ap.add_argument("--css", help="CSS design file (default: style.css next to the script)")
+    ap.add_argument("--css", help="CSS design file (default: the bundled Damascus Editorial design)")
     ap.add_argument("--columns", type=int, help="columns per profile (overrides the CSS)")
     ap.add_argument("--label-size", type=float, help="font size of field names")
     ap.add_argument("--value-size", type=float, help="font size of values")

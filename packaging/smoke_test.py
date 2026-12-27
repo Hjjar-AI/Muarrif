@@ -89,8 +89,11 @@ def main():
     assets = (bundle / "style.css", bundle / "fonts" / "Tajawal-Regular.ttf",
               bundle / "fonts" / "Tajawal-Bold.ttf", bundle / "fonts" / "OFL.txt",
               bundle / "styles" / "rounded-border.css", bundle / "styles" / "raised-edges.css",
-              bundle / "styles" / "old-paper.css")
-    if not all(asset.is_file() for asset in assets) or len(list((bundle / "styles").glob("*.css"))) < 8:
+              bundle / "styles" / "old-paper.css", bundle / "styles" / "00-syrian-identity.css",
+              bundle / "styles" / "00-damascus-editorial.css",
+              bundle / "styles" / "syrian-eagle-watermark.png",
+              bundle / "styles" / "classic-blue.css")
+    if not all(asset.is_file() for asset in assets) or len(list((bundle / "styles").glob("*.css"))) < 10:
         raise RuntimeError("The bundle is missing fonts, a font license, or PDF styles")
 
     with tempfile.TemporaryDirectory(prefix="muarrif-smoke-") as temporary:
@@ -100,10 +103,10 @@ def main():
         run_checked([str(gui), "--smoke-test", str(workbook)], workspace)
         for size in PAPER_MM:
             output = workspace / f"sample-{size}.pdf"
-            css = bundle / ("styles/open.css" if size == "A4" else "style.css")
             arguments = [str(cli), str(workbook), "--settings", str(workspace / "settings.json"),
-                         "--sheet", SHEET, "--css", str(css), "--page-size", size,
-                         "--no-report", "-o", str(output)]
+                         "--sheet", SHEET, "--page-size", size, "--no-report", "-o", str(output)]
+            if size == "A4":
+                arguments += ["--css", str(bundle / "styles" / "open.css")]
             password = None
             if size == "A4" and args.check_password:
                 password = "sample-test-password"

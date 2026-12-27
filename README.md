@@ -80,8 +80,9 @@ Keep them **together in one folder**.
 | `make_profiles.py` | the PDF engine + command line |
 | `data_tools.py` | reading files, header matching, filters, masks, check report |
 | `css_style.py` | the small CSS reader (also holds the built-in default design) |
-| `style.css` | Classic Blue, the default PDF design (recreated if deleted) |
-| `styles/` | Eight alternate designs for A5 and A4 |
+| `style.css` | Classic Blue legacy CSS file |
+| `styles/00-damascus-editorial.css` | Damascus Editorial, the default PDF design |
+| `styles/` | Damascus Editorial and ten alternate designs for A5 and A4 |
 | `settings.json` | your saved options (groups, filters, ...) |
 | `fonts/` , `download_fonts.py` | the Tajawal font (+ its license): run `python download_fonts.py` once |
 | `tests/` | automated tests: `pip install pytest pypdf` then `python -m pytest -q` |
@@ -114,7 +115,7 @@ python profiles_gui.py
 5. Tab **الفحص والملخص** — required fields, lists sheet, summary fields.
 6. Right panel — paper size (A5 by default or A4), design file (`استعراض` / `تعديل`), header row, hide empty fields, **one page per worker**,
    **summary page**, check report.
-7. Pick a file under `styles/` in the design-file picker for Formal Personnel Record, Compact Office, Open and Readable, Grayscale Print, Teal Sections, Rounded Border, Raised Edges, or Old Paper. Pick the top-level `style.css` to return to Classic Blue.
+7. The default PDF style is **Damascus Editorial** (`styles/00-damascus-editorial.css`). Pick another file under `styles/` to change it. The app uses your saved CSS selection when one is set.
 8. **معاينة أول ملف** builds only the first profile and opens it (fast way to test colors, labels, columns).
    **إنشاء PDF** builds everything with a progress bar. **حفظ كافتراضي** saves everything
    (except the password) to `settings.json`.
@@ -131,6 +132,8 @@ The alternate styles change how fields, headings, and index entries are laid out
 
 | PDF style | Profile and index |
 |---|---|
+| **Damascus Editorial** | Open sections, a green rail, and a faint Syrian eagle cropped along the left edge |
+| Syrian Identity | Deep green header, warm gold frame and accents, and pale field cards |
 | Classic Blue | Underlined fields and a striped multi-column index |
 | Formal Personnel Record | Framed header, boxed fields, and a ruled register |
 | Compact Office | Continuous field grid and densely ruled index |
@@ -140,6 +143,9 @@ The alternate styles change how fields, headings, and index entries are laid out
 | Rounded Border | Rounded page outline, rounded field boxes, and a pill-shaped return link |
 | Raised Edges | Rounded raised panels and links, teal edging, sky-blue fills, and black text |
 | Old Paper | Warm paper with subtle fibers, a double frame, and brown headings |
+
+Syrian Identity uses palette references from [MIYAAR by obeida amin](https://www.figma.com/community/file/1693297347612092715/miyaar-design-system).
+The Damascus Editorial watermark uses the [Syrian national emblem artwork from Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Emblem_of_Syria_(2025%E2%80%93present).svg).
 
 > New columns added to the Excel later are appended automatically to the group **بيانات أخرى**.
 
@@ -285,7 +291,7 @@ If it still does not fit, it continues on a second page.
 
 ## Design with CSS
 
-`style.css` controls the look. Open it in any text editor, change values, save, run again.
+The selected CSS file controls the look. Open it with the design panel’s edit button, save your changes, and export again.
 
 ```css
 :root { --primary: #7a1f3d; --light: #f7e9ee; }   /* colors used everywhere */
@@ -295,9 +301,9 @@ body     { font-family: "Arial"; }                /* Tajawal | Arial | Tahoma | 
 .index-title { content: "قائمة العاملين"; }       /* change a text */
 ```
 
-> ⚠️ This is a **small CSS subset, not a browser**: only the selectors/properties already listed in `style.css`
-> work. Matching is by exact selector text (no inheritance); if a selector is repeated the last rule wins.
-> Anything you delete falls back to the built-in default. **Delete `style.css` to restore the original design.**
+> The renderer supports a small CSS subset. Use the bundled themes as examples of supported selectors and properties.
+> Selectors match by exact text and the last rule wins. Omitted properties use the built-in base rules.
+> Select `styles/00-damascus-editorial.css` to return to the default design.
 
 | Value type | Accepted |
 |---|---|
