@@ -241,6 +241,8 @@ class ProfilePDF(FPDF):
         self.index_link = None                         # set later (page 1)
         self.current_worker = None
         self.profile_pages = set()
+        self.profile_spacing = 1.0
+        self.credit_left = self.l_margin
         self.credit_width = self.epw - 9
 
     def header(self):
@@ -290,10 +292,10 @@ class ProfilePDF(FPDF):
         page = self.page_no()
         if page in self.profile_pages:
             y = self.h - self.credit_height - self.footer_bottom
-            self.set_xy(self.l_margin, y)
+            self.set_xy(self.credit_left, y)
             self.cell(9, self.credit_height, str(page), align="L")
             self.set_font("ar", "", self.credit_size)
-            self.set_xy(self.l_margin + 9, y)
+            self.set_xy(self.credit_left + 9, y)
             self.multi_cell(self.credit_width, self.credit_line_height, PROFILE_CREDIT, align="C")
         else:
             footer_top = max(4.5, self.bottom_mm * 0.65)
@@ -331,9 +333,22 @@ def back_to_index_button(pdf, link, header_h, inset=0):
     return w
 
 
+def profile_header_height(pdf):
+    height = ST.mm(".header", "height", 13.5)
+    if pdf.profile_spacing < 1:
+        text_height = (ST.pt(".header", "font-size", 16) * 0.45
+                       + ST.pt(".header .subtitle", "font-size", 9.5) * 0.5)
+        height = min(height, max(height * 0.72, text_height + 1.5))
+    return height
+
+
+def profile_body_top(pdf):
+    return pdf.header_top + profile_header_height(pdf) + 3 * pdf.profile_spacing
+
+
 def profile_header(pdf, name, subtitle, number, cont=False):
     pdf.profile_pages.add(pdf.page_no())
-    hh = ST.mm(".header", "height", 13.5)
+    hh = profile_header_height(pdf)
     top = pdf.header_top
     background = ST.color(".header", "background", (31, 78, 121))
     accent = _c(".index-rule", "border-color", (31, 78, 121))
@@ -386,7 +401,7 @@ def profile_header(pdf, name, subtitle, number, cont=False):
         pdf.set_font("ar", "", sub_size)
         pdf.set_xy(x, y0 + name_h)
         fit_cell(pdf, wdt, sub_h, subtitle, "", sub_size, 7, "R")
-    pdf.set_y(top + hh + 3)
+    pdf.set_y(profile_body_top(pdf))
 
 
 def tint(color, k=0.88):
@@ -394,8 +409,16 @@ def tint(color, k=0.88):
     return tuple(int(c + (255 - c) * k) for c in color)
 
 
+def section_title_height(pdf):
+    height = ST.mm(".section-title", "height", 8.5)
+    if pdf.profile_spacing < 1:
+        text_height = ST.pt(".section-title", "font-size", 16) * 25.4 / 72
+        height = min(height, max(height * 0.72, text_height + 0.5))
+    return height * SCALE
+
+
 def section_title(pdf, title, color=None):
-    h = ST.mm(".section-title", "height", 8.5) * SCALE
+    h = section_title_height(pdf)
     if color:
         bg = tint(color)
         fg = _c(".section-title", "group-text-color", color)
@@ -421,7 +444,7 @@ def section_title(pdf, title, color=None):
     rule = ST.color(".section-title", "border-color", None)
     if rule and layout != "raised":
         pdf.hline(color=rule)
-    pdf.ln(0.8)
+    pdf.ln(0.8 * pdf.profile_spacing)
 
 
 def empty_text():
@@ -467,16 +490,17 @@ class FieldGeometry:
 
 def field_geometry(pdf, width):
     layout = pdf.field_layout
+    padding = SCALE * pdf.profile_spacing
     if layout == "ledger":
-        inset = SCALE
+        inset = padding
         label_width = width * 0.30 - inset
-        return FieldGeometry(inset, 0.8 * SCALE, 1.8 * SCALE, label_width,
+        return FieldGeometry(inset, 0.8 * padding, 1.8 * padding, label_width,
                              width - label_width - 3 * inset, True)
     inset, top, bottom = {
         "boxes": (1.3, 0.8, 2.4), "grid": (0.8, 0.4, 1.1),
         "cards": (2.8, 1.5, 4.6), "accent": (2.5, 1, 3.6), "raised": (2.3, 1.2, 3.7),
     }.get(layout, (0, 0, 2))
-    inset, top, bottom = inset * SCALE, top * SCALE, bottom * SCALE
+    inset, top, bottom = inset * padding, top * padding, bottom * padding
     inner_width = width - 2 * inset
     return FieldGeometry(inset, top, bottom, inner_width, inner_width, False)
 
@@ -520,7 +544,8 @@ def draw_field(pdf, x, y, width, label, text, height):
         fill_rect(pdf, background, x, y, width, height - 1.6 * SCALE)
         fill_rect(pdf, accent, x + width - SCALE, y, SCALE, height - 1.6 * SCALE)
     elif rule:
-        pdf.line(x, y + height - 0.8 * SCALE, x + width, y + height - 0.8 * SCALE)
+        line_y = y + height - 0.8 * SCALE * pdf.profile_spacing
+        pdf.line(x, line_y, x + width, line_y)
 
     label_x = x + width - geometry.label_width - geometry.inset if geometry.inline else x + geometry.inset
     if geometry.inline and rule:
@@ -555,7 +580,7 @@ def build_sections(headers):
 
 
 def geom(pdf, ncol):
-    gap = ST.mm(".profile", "column-gap", 3)
+    gap = ST.mm(".profile", "column-gap", 3) * pdf.profile_spacing
     colw = (pdf.epw - gap * (ncol - 1)) / ncol
     xs = [pdf.w - pdf.r_margin - colw - k * (colw + gap) for k in range(ncol)]  # right -> left
     return colw, xs
@@ -614,7 +639,7 @@ def missing_note(pdf, rec):
 
 def measure_worker(pdf, rec, sections, note_h):
     """height of a whole profile at the current scale (used by one-page mode)"""
-    total = pdf.header_top + ST.mm(".header", "height", 13.5) + 3 + note_h
+    total = profile_body_top(pdf) + note_h
     full = pdf.epw
     for title, cols in sections:
         items = visible_items(rec, cols)
@@ -622,11 +647,11 @@ def measure_worker(pdf, rec, sections, note_h):
             continue
         ncol = group_columns(title, pdf)
         colw, _ = geom(pdf, ncol)
-        total += ST.mm(".section-title", "height", 8.5) * SCALE + 0.8
+        total += section_title_height(pdf) + 0.8 * pdf.profile_spacing
         for is_long, grp in iter_rows(items, ncol):
             w = full if is_long else colw
             total += max(field_height(pdf, t, w, disp(lab)) for lab, t in grp)
-        total += ST.mm(".profile", "section-gap", 1.5) * SCALE
+        total += ST.mm(".profile", "section-gap", 1.5) * SCALE * pdf.profile_spacing
     return total
 
 
@@ -642,14 +667,19 @@ def render_worker(pdf, rec, number, sections, headers):
     pdf.current_worker = (number, name, subtitle)
     rec["_page"] = pdf.page_no()
 
-    note, note_h = missing_note(pdf, rec)
-    if ONE_PAGE:                                       # shrink until the profile fits one page
-        avail = pdf.h - pdf.bottom_mm - 1.0
-        for sc in [1.0 - 0.05 * k for k in range(0, 12)]:
-            set_scale(sc)
-            if measure_worker(pdf, rec, sections, note_h) <= avail:
-                break
+    left, right = pdf.l_margin, pdf.r_margin
     try:
+        note, note_h = missing_note(pdf, rec)
+        if ONE_PAGE and measure_worker(pdf, rec, sections, note_h) > pdf.h - pdf.bottom_mm:
+            # Recover room from padding and margins before reducing the type.
+            pdf.profile_spacing = 0.55
+            pdf.set_left_margin(min(left, 8))
+            pdf.set_right_margin(min(right, 9))
+            note, note_h = missing_note(pdf, rec)
+            for scale in (1.0, 0.95, 0.90, 0.85, 0.80, 0.75):
+                set_scale(scale, line_spacing=0.88)
+                if measure_worker(pdf, rec, sections, note_h) <= pdf.h - pdf.bottom_mm:
+                    break
         profile_header(pdf, name, subtitle, number)
         if note:
             pdf.set_text_color(*(ST.color(".missing", "color", (176, 0, 32)) or (176, 0, 32)))
@@ -707,8 +737,8 @@ def render_worker(pdf, rec, number, sections, headers):
             colw, xs = geom(pdf, ncol)
             groups = iter(iter_rows(items, ncol))
             first = next(groups)
-            section_h = ST.mm(".section-title", "height", 8.5) * SCALE + 0.8
-            start_y = pdf.header_top + ST.mm(".header", "height", 13.5) + 3
+            section_h = section_title_height(pdf) + 0.8 * pdf.profile_spacing
+            start_y = profile_body_top(pdf)
             available = bottom - start_y - section_h
             first_w = full if first[0] else colw
             first_h = max(field_height(pdf, text, first_w, disp(label)) for label, text in first[1])
@@ -730,9 +760,12 @@ def render_worker(pdf, rec, number, sections, headers):
                     for (label, text), x in zip(group, positions):
                         draw_field(pdf, x, y, width, disp(label), text, height)
                     pdf.set_y(y + height)
-            pdf.ln(ST.mm(".profile", "section-gap", 1.5) * SCALE)
+            pdf.ln(ST.mm(".profile", "section-gap", 1.5) * SCALE * pdf.profile_spacing)
     finally:
         set_scale(1.0)
+        pdf.profile_spacing = 1.0
+        pdf.set_left_margin(left)
+        pdf.set_right_margin(right)
 
 
 def select_fields(sections, headers, wanted):
@@ -902,12 +935,15 @@ SCALE, BASE = 1.0, {"label": 12.5, "val": 18.0, "label_h": 5.9, "line_h": 8.3}
 LABELS, GROUP_OPTS, ONE_PAGE, SHOW_COMPLETE = {}, {}, False, False
 
 
-def set_scale(sc):
-    """scale every field size (used by one-page mode)"""
+def set_scale(sc, line_spacing=1.0):
+    """Scale field type and, when needed, tighten the space between lines."""
     global SCALE, LABEL_SIZE, VAL_SIZE, LABEL_H, LINE_H
     SCALE = sc
     LABEL_SIZE, VAL_SIZE = BASE["label"] * sc, BASE["val"] * sc
     LABEL_H, LINE_H = BASE["label_h"] * sc, BASE["line_h"] * sc
+    if line_spacing < 1:
+        LABEL_H = min(LABEL_H, max(LABEL_H * line_spacing, LABEL_SIZE * 25.4 / 72 + 0.35))
+        LINE_H = min(LINE_H, max(LINE_H * line_spacing, VAL_SIZE * 25.4 / 72 + 0.35))
 HIDE_EMPTY = False
 
 

@@ -68,6 +68,32 @@ def test_one_page_mode_and_progress(staff, tmp_path):
     assert seen[-1] == (7, 7)
 
 
+@pytest.mark.parametrize("count, expected_pages", [(12, 2), (30, 3)])
+def test_one_page_mode_tightens_spacing_before_shrinking_type(tmp_path, count, expected_pages):
+    fields = [f"Field {i:02}" for i in range(count)]
+    source = tmp_path / "dense.csv"
+    source.write_text("الاسم الثلاثي," + ",".join(fields) + "\n"
+                      + "عامل," + ",".join(f"Value {i:02}" for i in range(count)) + "\n",
+                      encoding="utf-8")
+    out = tmp_path / "dense.pdf"
+    mp.run(source, out, cfg(one_page=True, columns=1), log=lambda message: None)
+    pdf = pypdf.PdfReader(out)
+    assert len(pdf.pages) == expected_pages
+    values = {}
+
+    def collect(text, _cm, _tm, _font, size):
+        if text.strip().startswith("Value "):
+            values[text.strip()] = size
+
+    for page in pdf.pages[1:]:
+        page.extract_text(visitor_text=collect)
+    assert set(values) == {f"Value {i:02}" for i in range(count)}
+    if count == 12:
+        assert set(values.values()) == {15.0}
+    else:
+        assert min(values.values()) >= 11.25
+
+
 def test_layout_overlay_with_group_options(staff, tmp_path):
     layout = {"groups": [{"title": "أ", "fields": ["الاسم الاول", "الكنية"], "columns": 2, "color": "#7a1f3d"}],
               "hidden": ["ملاحظات"], "labels": {"الاسم الاول": "الاسم"}}

@@ -71,6 +71,7 @@ class App(tk.Tk, _DragAndDrop):
         self.excel = tk.StringVar()
         self.recent = tk.StringVar()
         self.page_size = tk.StringVar(value=self.cfg["page_size"])
+        self.profile_columns = tk.StringVar(value=str(self.cfg.get("columns") or "حسب التصميم"))
         self.sheet = tk.StringVar(value=self.cfg["sheet"])
         self.css = tk.StringVar(value=mp.resolve_css(self.cfg))
         self.hide_empty = tk.BooleanVar(value=self.cfg["hide_empty"])
@@ -235,8 +236,15 @@ class App(tk.Tk, _DragAndDrop):
         ttk.Label(paper, text="حجم الصفحة", font=self.font).pack(side="right")
         self.choice(paper, textvariable=self.page_size, values=("A5", "A4"),
                     state="readonly", width=5).pack(side="left")
+        columns = ttk.Frame(left)
+        columns.pack(fill="x", padx=8, pady=3)
+        ttk.Label(columns, text="أعمدة الملف", font=self.font).pack(side="right")
+        self.profile_columns_box = self.choice(
+            columns, textvariable=self.profile_columns, state="readonly", width=12,
+            values=("حسب التصميم", "1", "2", "3", "4", "5", "6"))
+        self.profile_columns_box.pack(side="left")
         for text, var in (("إخفاء الحقول الفارغة", self.hide_empty),
-                          ("صفحة واحدة لكل عامل (تصغير تلقائي)", self.one_page),
+                          ("صفحة واحدة لكل عامل إن أمكن", self.one_page),
                           ("إضافة صفحة ملخص", self.summary),
                           ("إنشاء تقرير الفحص", self.check_report),
                           ("تضمين الصفوف المخفية في Excel", self.include_hidden_rows),
@@ -1026,6 +1034,7 @@ class App(tk.Tk, _DragAndDrop):
             sheet=self.sheet.get(),
             fields=[],
             page_size=self.page_size.get(),
+            columns=int(self.profile_columns.get()) if self.profile_columns_box.current() > 0 else None,
             header_row=self.header_number(),
             check_report=bool(self.check_report.get()),
             include_hidden_rows=bool(self.include_hidden_rows.get()),
@@ -1081,7 +1090,17 @@ class App(tk.Tk, _DragAndDrop):
                 os.startfile(path)
                 return
             command = "open" if sys.platform == "darwin" else "xdg-open"
-            process = subprocess.Popen([command, os.path.abspath(path)], stderr=subprocess.PIPE, text=True)
+            env = None
+            if sys.platform.startswith("linux") and getattr(sys, "frozen", False):
+                # The desktop viewer needs its own libraries, not the bundle's.
+                env = os.environ.copy()
+                original = env.get("LD_LIBRARY_PATH_ORIG")
+                if original is None:
+                    env.pop("LD_LIBRARY_PATH", None)
+                else:
+                    env["LD_LIBRARY_PATH"] = original
+            process = subprocess.Popen([command, os.path.abspath(path)], env=env,
+                                       stderr=subprocess.PIPE, text=True, errors="replace")
         except OSError as error:
             self.dialog(messagebox.showerror, "خطأ", f"تعذر فتح الملف:\n{error}")
             return

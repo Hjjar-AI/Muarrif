@@ -293,17 +293,39 @@ def test_gui_passes_the_original_file_path_to_the_native_opener(app, tmp_path, m
 
     path = str(tmp_path / "ملفات عاملين (نسخة).pdf")
     opened = []
+    environments = []
     if profiles_gui.sys.platform.startswith("win"):
         monkeypatch.setattr(profiles_gui.os, "startfile", opened.append)
     else:
         def launch(argv, **kwargs):
             opened.append(argv[-1])
+            environments.append(kwargs["env"])
             return SimpleNamespace(communicate=lambda: ("", ""), returncode=0)
 
         monkeypatch.setattr(profiles_gui.subprocess, "Popen", launch)
 
     app.open_file(path)
     assert opened == [path]
+    if profiles_gui.sys.platform.startswith("linux"):
+        monkeypatch.setattr(profiles_gui.sys, "frozen", True, raising=False)
+        monkeypatch.setenv("LD_LIBRARY_PATH", "/bundle/_internal")
+        monkeypatch.delenv("LD_LIBRARY_PATH_ORIG", raising=False)
+        app.open_file(path)
+        assert "LD_LIBRARY_PATH" not in environments[-1]
+        monkeypatch.setenv("LD_LIBRARY_PATH_ORIG", "/system/custom")
+        app.open_file(path)
+        assert environments[-1]["LD_LIBRARY_PATH"] == "/system/custom"
+        assert profiles_gui.os.environ["LD_LIBRARY_PATH"] == "/bundle/_internal"
+
+
+def test_gui_profile_columns_can_override_or_use_the_design(app):
+    assert app.current_cfg()["columns"] is None
+    app.profile_columns_box.current(3)
+    app.profile_columns_box.event_generate("<<ComboboxSelected>>")
+    assert app.current_cfg()["columns"] == 3
+    app.profile_columns_box.current(0)
+    app.profile_columns_box.event_generate("<<ComboboxSelected>>")
+    assert app.current_cfg()["columns"] is None
 
 
 def test_gui_layout_presets_and_export_roundtrip_keep_group_metadata(app, tmp_path, monkeypatch):

@@ -113,7 +113,7 @@ python profiles_gui.py
 3. Tab **الفرز والتصفية والتقسيم** — sort by up to 2 fields, filter conditions, split into several PDFs.
 4. Tab **الخصوصية** — password, no copy / no print, masks.
 5. Tab **الفحص والملخص** — required fields, lists sheet, summary fields.
-6. Right panel — paper size (A5 by default or A4), design file (`استعراض` / `تعديل`), header row, hide empty fields, **one page per worker**,
+6. Right panel — paper size (A5 by default or A4), design file (`استعراض` / `تعديل`), header row, **أعمدة الملف** (1–6, or use the design), hide empty fields, **one page per worker when possible**,
    **summary page**, check report.
 7. The default PDF style is **Damascus Editorial** (`styles/00-damascus-editorial.css`). Pick another file under `styles/` to change it. The app uses your saved CSS selection when one is set.
 8. **معاينة أول ملف** builds only the first profile and opens it (fast way to test colors, labels, columns).
@@ -242,7 +242,7 @@ python make_profiles.py staff.xlsx --password --mask "الرقم الوطني=4"
 | Item | Meaning |
 |---|---|
 | **Group** | a titled block of fields; its order and the order of its fields = the order in the PDF |
-| **Columns per group** | e.g. contact details in 2 columns, personal data in 4 (empty = the global `.profile columns`) |
+| **Columns per group** | e.g. contact details in 2 columns, personal data in 4. Groups without an override use **أعمدة الملف**. |
 | **Colour per group** | the group title gets that colour (text) with a light tint behind it |
 | **Printed label** | optional: the PDF prints this text instead of the Excel header. Empty = the original header |
 | **Unused** | fields that are never printed |
@@ -338,7 +338,7 @@ Written by **حفظ كافتراضي**; you can also edit it by hand. Command-li
 | `pdf_no_copy`, `pdf_no_print` | PDF permissions |
 | `labels` | `{"header": "printed label"}` |
 | `presets`, `preset`, `layout_file` | named layouts / the one to use / a layout `.json` file |
-| `one_page` | shrink each profile to one page |
+| `one_page` | Fit one page when possible. Tighten spacing before reducing type, and use continuation pages for long profiles. |
 | `summary`, `summary_fields` | summary page |
 | `required`, `show_completeness` | required fields; show the completeness in the profile |
 | `check_lists`, `lists_sheet`, `lists_map` | values-vs-lists check |
