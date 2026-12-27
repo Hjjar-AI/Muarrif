@@ -64,7 +64,7 @@ class App(tk.Tk, _DragAndDrop):
         self.bold_font = (*self.tree_font, "bold")
         if sys.platform.startswith("linux"):
             for name in ("TkDefaultFont", "TkTextFont", "TkHeadingFont", "TkMenuFont", "TkCaptionFont"):
-                tkfont.nametofont(name, root=self).configure(family=family)
+                tkfont.Font(root=self, name=name, exists=True).configure(family=family)
         self.protocol("WM_DELETE_WINDOW", self.close_window)
         self.cfg = mp.load_settings()
         mp.ensure_style_file()
@@ -129,7 +129,7 @@ class App(tk.Tk, _DragAndDrop):
         options.setdefault("parent", self)
         if self.display.legacy_linux:
             font_name = "TkCaptionFont" if method.__module__ == messagebox.__name__ else "TkDefaultFont"
-            font = tkfont.nametofont(font_name, root=self)
+            font = tkfont.Font(root=self, name=font_name, exists=True)
             text = self.wrap_display(text, font, self.winfo_fpixels("2.7i"))
         return method(title, text, **options)
 

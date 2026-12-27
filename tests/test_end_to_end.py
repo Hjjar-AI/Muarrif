@@ -114,12 +114,15 @@ def test_paper_size_and_long_value_pagination(tmp_path, size, width, height, sty
         return "".join(ch for ch in unicodedata.normalize("NFKD", text)
                        if not ch.isspace() and not unicodedata.combining(ch))
 
-    # pypdf 5 misses this mixed-direction run in plain extraction. Layout mode
-    # retains visual-order glyphs, including lam-alef as one glyph.
+    # Layout extraction reverses text within each Arabic line. Reverse the
+    # line order as well so a wrapped credit can be checked in visual order.
+    logical_credit = without_spacing_or_marks(credit)
     visual_credit = without_spacing_or_marks(credit.replace("لا", "\ufefb")[::-1])
     visual_pages = [page.extract_text(extraction_mode="layout") for page in result.pages]
     found_credit = [
-        credit in page.extract_text() or visual_credit in without_spacing_or_marks(visual)
+        logical_credit in without_spacing_or_marks(page.extract_text())
+        or visual_credit in without_spacing_or_marks(
+            " ".join(line.strip(" /0123456789") for line in reversed(visual.splitlines())))
         for page, visual in zip(result.pages, visual_pages)
     ]
     assert not any(found_credit[:first_profile])

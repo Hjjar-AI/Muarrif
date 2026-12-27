@@ -154,7 +154,12 @@ def read_source(path, sheet=None, header_row=0, cancelled=None, strict_sheet=Fal
     try:
         dialect = csv.Sniffer().sniff(sample, delimiters=",;\t|")
     except csv.Error:
-        dialect = csv.excel
+        # Older sniffers may count a quoted newline as a new record.
+        first_line = next((line for line in sample.splitlines() if line.strip()), "")
+        try:
+            dialect = csv.Sniffer().sniff(first_line, delimiters=",;\t|")
+        except csv.Error:
+            dialect = csv.excel_tab if ext == ".tsv" else csv.excel
     rows, width = [], 0
     for number, row in enumerate(csv.reader(io.StringIO(text), dialect), start=1):
         check_cancel(cancelled)
