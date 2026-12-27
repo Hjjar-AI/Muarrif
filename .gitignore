@@ -20,6 +20,7 @@ recent.json
 *.csv
 *.tsv
 !tests/**/*.csv
+!tests/fixtures/synthetic_legacy.xls
 
 # The shared portable-build specification
 !packaging/WorkerProfiles.spec

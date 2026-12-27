@@ -13,6 +13,7 @@ Supported value types
   font    : 12pt  16px   (a bare number means pt)
   text    : "quoted text"  (for the `content` property)
 """
+import math
 import re
 from pathlib import Path
 
@@ -196,11 +197,11 @@ class Style:
 
     @staticmethod
     def _num_unit(v, bare):
-        m = re.fullmatch(r"(-?[\d.]+)\s*(mm|cm|pt|px|in)?", str(v).strip().lower())
+        m = re.fullmatch(r"(-?(?:\d+(?:\.\d*)?|\.\d+))\s*(mm|cm|pt|px|in)?", str(v).strip().lower())
         if not m:
             return None
         n, u = float(m.group(1)), m.group(2) or bare
-        return n, u
+        return (n, u) if math.isfinite(n) else None
 
     def mm(self, sel, prop, default):
         v = self.raw(sel, prop)
@@ -222,7 +223,7 @@ class Style:
         v = self.raw(sel, prop)
         try:
             return int(float(str(v).strip()))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return default
 
     def text(self, sel, prop, default=""):

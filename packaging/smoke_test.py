@@ -88,8 +88,9 @@ def main():
         check_architecture(executable, args.arch)
     assets = (bundle / "style.css", bundle / "fonts" / "Tajawal-Regular.ttf",
               bundle / "fonts" / "Tajawal-Bold.ttf", bundle / "fonts" / "OFL.txt",
-              bundle / "styles" / "rounded-border.css", bundle / "styles" / "raised-edges.css")
-    if not all(asset.is_file() for asset in assets) or len(list((bundle / "styles").glob("*.css"))) < 7:
+              bundle / "styles" / "rounded-border.css", bundle / "styles" / "raised-edges.css",
+              bundle / "styles" / "old-paper.css")
+    if not all(asset.is_file() for asset in assets) or len(list((bundle / "styles").glob("*.css"))) < 8:
         raise RuntimeError("The bundle is missing fonts, a font license, or PDF styles")
 
     with tempfile.TemporaryDirectory(prefix="muarrif-smoke-") as temporary:

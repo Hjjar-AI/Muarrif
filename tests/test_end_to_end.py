@@ -88,6 +88,7 @@ def test_check_only_writes_report(staff, tmp_path):
     ("A5", 148, 210, "styles/grayscale.css"), ("A5", 148, 210, "styles/open.css"),
     ("A5", 148, 210, "styles/rounded-border.css"), ("A4", 210, 297, "styles/rounded-border.css"),
     ("A5", 148, 210, "styles/raised-edges.css"), ("A4", 210, 297, "styles/raised-edges.css"),
+    ("A5", 148, 210, "styles/old-paper.css"), ("A4", 210, 297, "styles/old-paper.css"),
 ])
 def test_paper_size_and_long_value_pagination(tmp_path, size, width, height, style):
     source = tmp_path / "long.csv"

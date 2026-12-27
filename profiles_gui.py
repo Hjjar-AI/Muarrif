@@ -670,7 +670,7 @@ class App(tk.Tk, _DragAndDrop):
             return [{"title": t, "fields": c} for t, c in groups], unused
         hset, used, out = set(hs), set(), []
         for g in lay["groups"]:
-            cols = [c for c in g.get("fields", []) if c in hset and c not in used]
+            cols = [c for c in dict.fromkeys(g.get("fields", [])) if c in hset and c not in used]
             used.update(cols)
             out.append({"title": g.get("title", ""), "fields": cols,
                         "columns": g.get("columns"), "color": g.get("color")})

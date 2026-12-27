@@ -238,3 +238,29 @@ def test_xlsx_allows_wide_data_without_counting_a_global_rectangle(tmp_path, mon
     monkeypatch.setattr(workbook_checks, "MAX_CELLS", 303)
     with pytest.raises(ValueError, match="304.*303"):
         D.load_table(path, known=KNOWN)
+
+
+@pytest.mark.parametrize("expression,expected", [
+    ("القسم=اداره", [2]),
+    ("القسم!=إدارة", [3, 4, 5]),
+    ("القسم~قسم", [3, 4]),
+    ("القسم!~قسم", [2, 5]),
+    ("القسم^=قسم ١", [4]),
+    ("القسم=إدارة|قسم 2", [2, 3]),
+    ("القسم!?", [5]),
+    ("القسم?", [2, 3, 4]),
+])
+def test_filters_match_normalized_text_and_distinguish_blank_values(expression, expected):
+    workers = [{"_row": number, "القسم": value} for number, value in
+               enumerate(("إدارة", "قسم 2", "قسم ١٠", ""), start=2)]
+    filtered = D.apply_filters(workers, [D.parse_filter_expr(expression)])
+    assert [worker["_row"] for worker in filtered] == expected
+
+
+def test_report_limits_printed_examples_without_losing_total_count():
+    info = {"sheet": "بيانات", "header_row": 1, "header_auto": True, "notes": []}
+    workers = [{"_row": row} for row in range(2, 205)]
+    report, counts = D.build_report(info, workers, lambda worker: "", [])
+    assert counts["صفوف بلا اسم"] == 203
+    assert "صف 201" in report and "صف 202" not in report
+    assert "3 أخرى" in report

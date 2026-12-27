@@ -23,6 +23,7 @@ import argparse
 import datetime as dt
 from dataclasses import dataclass
 import os
+from random import Random
 import sys
 import tempfile
 from itertools import chain
@@ -222,11 +223,15 @@ class ProfilePDF(FPDF):
             raise ValueError("هوامش ملف التصميم لا تترك مساحة كافية في الصفحة")
         self.set_margins(left, top, right)
         self.bottom_mm = bottom
+        self.page_background = ST.color("@page", "background", None)
+        self.paper_grain = ST.color("@page", "grain-color", None)
+        self.inner_rule = ST.color("@page", "inner-border-color", None)
         self.border_color = ST.color("@page", "border-color", None)
         self.border_radius = ST.mm("@page", "border-radius", 5)
         self.border_inset = 4
+        self.inner_rule_gap = 1.8 if self.inner_rule else 0
         self.header_top = self.border_inset + 2 if self.border_color else 0
-        self.footer_bottom = self.border_inset + 1 if self.border_color else 2.7
+        self.footer_bottom = self.border_inset + self.inner_rule_gap + 1 if self.border_color else 2.7
         self.credit_size = ST.pt(".footer", "credit-font-size", 10)
         self.header_layout = ST.text(".header", "layout", "banner")
         self.field_layout = ST.text(".profile", "layout", "plain")
@@ -239,11 +244,26 @@ class ProfilePDF(FPDF):
         self.credit_width = self.epw - 9
 
     def header(self):
-        if self.border_color:
-            inset = self.border_inset
-            with self.local_context(draw_color=self.border_color, line_width=0.4):
-                self.rect(inset, inset, self.w - 2 * inset, self.h - 2 * inset,
+        inset = self.border_inset
+        width, height = self.w - 2 * inset, self.h - 2 * inset
+        if self.page_background:
+            with self.local_context(fill_color=self.page_background):
+                self.rect(inset, inset, width, height, style="F",
                           round_corners=True, corner_radius=self.border_radius)
+        if self.paper_grain:
+            grain = Random(23)
+            with self.local_context(draw_color=self.paper_grain, line_width=0.09):
+                for _ in range(160):
+                    x = grain.uniform(inset + 2, self.w - inset - 4)
+                    y = grain.uniform(inset + 2, self.h - inset - 2)
+                    self.line(x, y, x + grain.uniform(0.25, 1.65), y + grain.uniform(-0.2, 0.2))
+        if self.border_color:
+            with self.local_context(draw_color=self.border_color, line_width=0.4):
+                self.rect(inset, inset, width, height, round_corners=True, corner_radius=self.border_radius)
+        if self.inner_rule:
+            gap = self.inner_rule_gap
+            with self.local_context(draw_color=self.inner_rule, line_width=0.18):
+                self.rect(inset + gap, inset + gap, width - 2 * gap, height - 2 * gap)
 
     def reserve_profile_footer(self):
         self.set_font("ar", "", self.credit_size)
@@ -265,7 +285,10 @@ class ProfilePDF(FPDF):
             self.set_xy(self.l_margin + 9, y)
             self.multi_cell(self.credit_width, self.credit_line_height, PROFILE_CREDIT, align="C")
         else:
-            self.set_y(-max(4.5, self.bottom_mm * 0.65))
+            footer_top = max(4.5, self.bottom_mm * 0.65)
+            if self.inner_rule:
+                footer_top = max(footer_top, self.footer_bottom + 3.5)
+            self.set_y(-footer_top)
             self.cell(0, 5, str(page), align="C")
 
     def hline(self, y=None, color=(200, 210, 220)):
@@ -958,7 +981,10 @@ def load_settings(path=None):
     if path.exists():
         try:
             import json
-            cfg.update(json.loads(path.read_text(encoding="utf-8")))
+            saved = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(saved, dict):
+                raise ValueError("الإعدادات يجب أن تكون كائن JSON.")
+            cfg.update(saved)
         except Exception as e:                      # bad file -> use defaults
             print(f"تنبيه: تعذرت قراءة {path}: {e}", file=sys.stderr)
     return cfg
@@ -980,7 +1006,7 @@ def resolve_sections(headers, cfg):
         return build_sections(headers)
     hs, hidden, used, out = set(headers), set(cfg.get("hidden") or []), set(), []
     for g in cfg["groups"]:
-        cols = [c for c in g.get("fields", []) if c in hs and c not in used and c != NAME_COL]
+        cols = [c for c in dict.fromkeys(g.get("fields", [])) if c in hs and c not in used and c != NAME_COL]
         used.update(cols)
         if cols:
             out.append((g.get("title", ""), cols))
@@ -999,7 +1025,7 @@ def layout_for_editor(headers, cfg):
         return groups, [h for h in hs if h not in used]
     hset, used, groups = set(hs), set(), []
     for g in cfg["groups"]:
-        cols = [c for c in g.get("fields", []) if c in hset and c not in used]
+        cols = [c for c in dict.fromkeys(g.get("fields", [])) if c in hset and c not in used]
         used.update(cols)
         groups.append((g.get("title", ""), cols))
     hidden = [h for h in hs if h in set(cfg.get("hidden") or []) and h not in used]
@@ -1046,7 +1072,10 @@ DEFAULT_SUMMARY = ["مكان العمل (القسم )", "الفئة", "الجن�
 def read_layout_file(path):
     import json
     data = json.loads(Path(path).read_text(encoding="utf-8"))
-    return data.get("layout", data) if isinstance(data, dict) else {}
+    layout = data.get("layout", data) if isinstance(data, dict) else data
+    if not isinstance(layout, dict):
+        raise ValueError("ملف التخطيط يجب أن يحتوي على كائن JSON.")
+    return layout
 
 
 def apply_layout_overlay(cfg):

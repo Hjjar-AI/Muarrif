@@ -17,3 +17,17 @@ def test_units_margin_and_text():
     assert st.margin("@page") == (8, 6, 9, 6)
     assert st.text(".back-button", "content") == "العودة إلى الفهرس"
     assert Style(".a{height:1cm}").mm(".a", "height", 0) == 10
+
+
+def test_invalid_decimal_and_non_finite_integer_fall_back():
+    style = Style("@page{margin:8mm 1..5mm;} .profile{columns:inf;} .value{font-size:.pt;}")
+    assert style.margin() == (8, 6, 16, 6)
+    assert style.int_(".profile", "columns", 3) == 3
+    assert style.pt(".value", "font-size", 18) == 18
+
+
+def test_missing_css_variable_and_invalid_color_use_fallback():
+    style = Style(".a{color:var(--missing);} .b{color:#badhex;} .c{color:transparent;}")
+    assert style.color(".a", "color", (1, 2, 3)) == (1, 2, 3)
+    assert style.color(".b", "color", (4, 5, 6)) == (4, 5, 6)
+    assert style.color(".c", "color", (4, 5, 6)) is None

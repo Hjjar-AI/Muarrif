@@ -137,6 +137,9 @@ def read_source(path, sheet=None, header_row=0, cancelled=None, strict_sheet=Fal
         except xlrd.XLRDError as error:
             raise ValueError("تعذرت قراءة ملف XLS. إذا كان تالفاً أو محمياً، احفظ نسخة XLSX غير مشفرة.") from error
     # csv / tsv / txt  (values stay text: leading zeros are kept)
+    title = Path(path).stem
+    if strict_sheet and sheet and sheet != title:
+        raise ValueError(f"الورقة غير موجودة: {sheet}")
     raw = Path(path).read_bytes()
     text = None
     for enc in ("utf-8-sig", "utf-8", "cp1256", "cp1252"):
@@ -158,7 +161,7 @@ def read_source(path, sheet=None, header_row=0, cancelled=None, strict_sheet=Fal
         width = max(width, len(row))
         check_sheet_size(number, width)
         rows.append(row)
-    return rows, Path(path).stem, {}
+    return rows, title, {}
 
 
 # ---------------------------------------------------------------------------
