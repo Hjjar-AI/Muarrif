@@ -81,7 +81,7 @@ Keep them **together in one folder**.
 | `data_tools.py` | reading files, header matching, filters, masks, check report |
 | `css_style.py` | the small CSS reader (also holds the built-in default design) |
 | `style.css` | Classic Blue, the default PDF design (recreated if deleted) |
-| `styles/` | Five alternate designs for A5 and A4 |
+| `styles/` | Seven alternate designs for A5 and A4 |
 | `settings.json` | your saved options (groups, filters, ...) |
 | `fonts/` , `download_fonts.py` | the Tajawal font (+ its license): run `python download_fonts.py` once |
 | `tests/` | automated tests: `pip install pytest pypdf` then `python -m pytest -q` |
@@ -114,7 +114,7 @@ python profiles_gui.py
 5. Tab **الفحص والملخص** — required fields, lists sheet, summary fields.
 6. Right panel — paper size (A5 by default or A4), design file (`استعراض` / `تعديل`), header row, hide empty fields, **one page per worker**,
    **summary page**, check report.
-7. Pick a file under `styles/` in the design-file picker for Formal Personnel Record, Compact Office, Open and Readable, Grayscale Print, or Teal Sections. Pick the top-level `style.css` to return to Classic Blue.
+7. Pick a file under `styles/` in the design-file picker for Formal Personnel Record, Compact Office, Open and Readable, Grayscale Print, Teal Sections, Rounded Border, or Raised Edges. Pick the top-level `style.css` to return to Classic Blue.
 8. **معاينة أول ملف** builds only the first profile and opens it (fast way to test colors, labels, columns).
    **إنشاء PDF** builds everything with a progress bar. **حفظ كافتراضي** saves everything
    (except the password) to `settings.json`.
@@ -137,6 +137,8 @@ The alternate styles change how fields, headings, and index entries are laid out
 | Open and Readable | Full-width rounded cards and a single-column card index |
 | Grayscale Print | Side-by-side labels and values, with a one-column ruled index |
 | Teal Sections | Inset header and field blocks with a vertical accent rail |
+| Rounded Border | Rounded page outline, rounded field boxes, and a pill-shaped return link |
+| Raised Edges | Rounded raised panels and links, teal edging, sky-blue fills, and black text |
 
 > New columns added to the Excel later are appended automatically to the group **بيانات أخرى**.
 

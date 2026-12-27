@@ -1,0 +1,17 @@
+/* Rounded Border */
+:root {
+  --primary: #2a5149;
+  --light: #eff5f1;
+  --grey: #405c53;
+  --line: #9cb6aa;
+}
+@page { margin: 10mm 8mm 11mm 8mm; border-color: #698e81; border-radius: 6mm; }
+.profile { layout: cards; columns: 3; column-gap: 3.5mm; section-gap: 2.5mm; }
+.header { layout: card; height: 15mm; font-size: 17pt; }
+.back-button { layout: rounded; }
+.section-title { layout: rounded; height: 8.5mm; font-size: 14pt; }
+.label { font-size: 11pt; }
+.value { font-size: 15pt; }
+.field { background: #ffffff; }
+.index { layout: cards; columns: 2; row-height: 13mm; }
+.index-row { background: var(--light); }

@@ -1,0 +1,26 @@
+/* Raised Edges — rounded teal and sky blue */
+:root {
+  --primary: #000000;
+  --grey: #000000;
+  --text: #000000;
+  --muted: #000000;
+  --light: #d7f0fa;
+  --line: #639da8;
+  --teal: #287c84;
+}
+@page { margin: 9mm 8mm 10mm 8mm; }
+.profile { layout: raised; columns: 3; column-gap: 3.5mm; section-gap: 2.5mm; }
+.header { layout: raised; height: 16mm; font-size: 17pt; background: #b6e4f9; color: var(--text); border-color: var(--teal); }
+.header .subtitle { color: var(--text); }
+.back-button { layout: raised; background: #e8f7fd; border-color: var(--teal); }
+.section-title { layout: raised; height: 8.5mm; font-size: 14pt; border-color: var(--line); group-text-color: var(--text); }
+.label { font-size: 11pt; }
+.value { font-size: 15pt; }
+.field { background: #edf9fd; }
+.index { layout: raised; columns: 2; row-height: 13mm; }
+.index-rule { border-color: var(--teal); }
+.index-row { background: var(--light); border-color: var(--line); }
+.index-job { color: var(--text); }
+.summary-block { border-color: var(--line); }
+.summary-bar { background: var(--teal); }
+.missing { color: var(--text); }

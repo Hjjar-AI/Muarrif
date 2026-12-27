@@ -193,6 +193,23 @@ def fill_rect(pdf, color, x, y, w, h):
         pdf.rect(x, y, w, h, style="F")
 
 
+def raised_panel(pdf, x, y, width, height, face, edge):
+    """Layer rounded shapes to give the face a highlight and a shadow."""
+    bevel = min(0.85, height / 5, width / 5)
+    radius = min(2.6, height / 2, width / 2)
+    for dx, dy, trim, rounding, color in (
+        (0, 0, 0, radius, edge),
+        (0, 0, bevel, radius, tint(face, 0.9)),
+        (0.65 * bevel, 0.65 * bevel, 1.65 * bevel, radius - 0.65 * bevel, face),
+    ):
+        pdf.set_fill_color(*color)
+        pdf.rect(x + dx, y + dy, width - trim, height - trim, style="F",
+                 round_corners=True, corner_radius=rounding)
+
+
+PROFILE_CREDIT = "أُنشئ باستخدام تطبيق مُعَرِّف، طوّره د. محمد علي حجار بمساعدة الذكاء الاصطناعي."
+
+
 class ProfilePDF(FPDF):
     def __init__(self, font, bold, title, page_size):
         super().__init__(format=(148, 210) if page_size == "A5" else (210, 297))
@@ -205,6 +222,12 @@ class ProfilePDF(FPDF):
             raise ValueError("هوامش ملف التصميم لا تترك مساحة كافية في الصفحة")
         self.set_margins(left, top, right)
         self.bottom_mm = bottom
+        self.border_color = ST.color("@page", "border-color", None)
+        self.border_radius = ST.mm("@page", "border-radius", 5)
+        self.border_inset = 4
+        self.header_top = self.border_inset + 2 if self.border_color else 0
+        self.footer_bottom = self.border_inset + 1 if self.border_color else 2.7
+        self.credit_size = ST.pt(".footer", "credit-font-size", 10)
         self.header_layout = ST.text(".header", "layout", "banner")
         self.field_layout = ST.text(".profile", "layout", "plain")
         self.index_layout = ST.text(".index", "layout", "list")
@@ -212,13 +235,38 @@ class ProfilePDF(FPDF):
         self.set_creator("make_profiles.py")
         self.index_link = None                         # set later (page 1)
         self.current_worker = None
+        self.profile_pages = set()
+        self.credit_width = self.epw - 9
 
-    # footer (page number) on every page
+    def header(self):
+        if self.border_color:
+            inset = self.border_inset
+            with self.local_context(draw_color=self.border_color, line_width=0.4):
+                self.rect(inset, inset, self.w - 2 * inset, self.h - 2 * inset,
+                          round_corners=True, corner_radius=self.border_radius)
+
+    def reserve_profile_footer(self):
+        self.set_font("ar", "", self.credit_size)
+        self.credit_line_height = max(3.3, self.font_size)
+        lines = self.multi_cell(self.credit_width, self.credit_line_height, PROFILE_CREDIT,
+                                align="C", dry_run=True, output="LINES")
+        self.credit_height = len(lines) * self.credit_line_height
+        self.bottom_mm = max(self.bottom_mm, self.credit_height + self.footer_bottom + 0.9)
+
     def footer(self):
-        self.set_y(-max(4.5, self.bottom_mm * 0.65))
         self.set_font("ar", "", ST.pt(".footer", "font-size", 8))
         self.set_text_color(*(ST.color(".footer", "color", (110, 110, 110)) or (110, 110, 110)))
-        self.cell(0, 5, f"{self.page_no()}", align="C")
+        page = self.page_no()
+        if page in self.profile_pages:
+            y = self.h - self.credit_height - self.footer_bottom
+            self.set_xy(self.l_margin, y)
+            self.cell(9, self.credit_height, str(page), align="L")
+            self.set_font("ar", "", self.credit_size)
+            self.set_xy(self.l_margin + 9, y)
+            self.multi_cell(self.credit_width, self.credit_line_height, PROFILE_CREDIT, align="C")
+        else:
+            self.set_y(-max(4.5, self.bottom_mm * 0.65))
+            self.cell(0, 5, str(page), align="C")
 
     def hline(self, y=None, color=(200, 210, 220)):
         y = y if y is not None else self.get_y()
@@ -232,17 +280,27 @@ def back_to_index_button(pdf, link, header_h, inset=0):
     pdf.set_font("ar", "B", size)
     w = max(30, pdf.get_string_width(text) + 8)
     h = max(5.5, size * 0.68)
-    pdf.set_xy(pdf.l_margin + inset, max(0.5, (header_h - h) / 2))
+    x = pdf.l_margin + inset
+    y = pdf.header_top + max(0.5, (header_h - h) / 2)
     bg = ST.color(".back-button", "background", (255, 255, 255))
-    if bg:
+    layout = ST.text(".back-button", "layout", "plain")
+    if layout == "raised" and bg:
+        raised_panel(pdf, x, y, w, h, bg, _c(".back-button", "border-color", (150, 163, 182)))
+    elif layout == "rounded" and bg:
         pdf.set_fill_color(*bg)
+        pdf.rect(x, y, w, h, style="F", round_corners=True, corner_radius=h / 2)
+    elif bg:
+        fill_rect(pdf, bg, x, y, w, h)
+    pdf.set_xy(x, y)
     pdf.set_text_color(*(ST.color(".back-button", "color", (31, 78, 121)) or (31, 78, 121)))
-    pdf.cell(w, h, text, align="C", fill=bool(bg), link=link, border=0)
+    pdf.cell(w, h, text, align="C", link=link)
     return w
 
 
 def profile_header(pdf, name, subtitle, number, cont=False):
+    pdf.profile_pages.add(pdf.page_no())
     hh = ST.mm(".header", "height", 13.5)
+    top = pdf.header_top
     background = ST.color(".header", "background", (31, 78, 121))
     accent = _c(".index-rule", "border-color", (31, 78, 121))
     left, right = pdf.l_margin, pdf.w - pdf.r_margin
@@ -251,27 +309,31 @@ def profile_header(pdf, name, subtitle, number, cont=False):
     layout = pdf.header_layout
 
     if layout == "frame":
-        fill_rect(pdf, background, left, 2, pdf.epw, hh - 3)
+        fill_rect(pdf, background, left, top + 2, pdf.epw, hh - 3)
         pdf.set_draw_color(*accent)
-        pdf.rect(left, 2, pdf.epw, hh - 3)
+        pdf.rect(left, top + 2, pdf.epw, hh - 3)
         inset = name_inset = 2
     elif layout == "tab":
-        fill_rect(pdf, background, left + 34, 1, pdf.epw - 34, hh - 1)
-        pdf.hline(hh, accent)
+        fill_rect(pdf, background, left + 34, top + 1, pdf.epw - 34, hh - 1)
+        pdf.hline(top + hh, accent)
         name_inset = 2
     elif layout == "underline":
-        pdf.hline(hh, accent)
-        pdf.hline(hh - 1.1, accent)
+        pdf.hline(top + hh, accent)
+        pdf.hline(top + hh - 1.1, accent)
     elif layout == "card" and background:
         pdf.set_fill_color(*background)
-        pdf.rect(left, 1, pdf.epw, hh - 1, style="F", round_corners=True, corner_radius=3)
+        pdf.rect(left, top + 1, pdf.epw, hh - 1, style="F", round_corners=True, corner_radius=3)
         inset = name_inset = 3
     elif layout == "rail":
-        fill_rect(pdf, background, left, 1, pdf.epw, hh - 1)
-        fill_rect(pdf, accent, right - 2.2, 1, 2.2, hh - 1)
+        fill_rect(pdf, background, left, top + 1, pdf.epw, hh - 1)
+        fill_rect(pdf, accent, right - 2.2, top + 1, 2.2, hh - 1)
         inset, name_inset = 2, 5
+    elif layout == "raised" and background:
+        raised_panel(pdf, left, top + 1, pdf.epw, hh - 1, background,
+                     _c(".header", "border-color", (150, 163, 182)))
+        inset = name_inset = 3
     else:
-        fill_rect(pdf, background, 0, 0, pdf.w, hh)
+        fill_rect(pdf, background, 0, top, pdf.w, hh)
 
     bw = back_to_index_button(pdf, pdf.index_link, hh, inset)
     x = left + bw + inset + 4
@@ -279,7 +341,7 @@ def profile_header(pdf, name, subtitle, number, cont=False):
     name_size = ST.pt(".header", "font-size", 16)
     sub_size = ST.pt(".header .subtitle", "font-size", 9.5)
     name_h, sub_h = name_size * 0.45, sub_size * 0.5
-    y0 = max(0.4, (hh - name_h - (sub_h if subtitle else 0)) / 2)
+    y0 = top + max(0.4, (hh - name_h - (sub_h if subtitle else 0)) / 2)
     pdf.set_text_color(*(ST.color(".header", "color", (255, 255, 255)) or (255, 255, 255)))
     pdf.set_font("ar", "B", name_size)
     pdf.set_xy(x, y0)
@@ -290,7 +352,7 @@ def profile_header(pdf, name, subtitle, number, cont=False):
         pdf.set_font("ar", "", sub_size)
         pdf.set_xy(x, y0 + name_h)
         fit_cell(pdf, wdt, sub_h, subtitle, "", sub_size, 7, "R")
-    pdf.set_y(hh + 3)
+    pdf.set_y(top + hh + 3)
 
 
 def tint(color, k=0.88):
@@ -301,19 +363,29 @@ def tint(color, k=0.88):
 def section_title(pdf, title, color=None):
     h = ST.mm(".section-title", "height", 8.5) * SCALE
     if color:
-        bg, fg = tint(color), color
+        bg = tint(color)
+        fg = _c(".section-title", "group-text-color", color)
     else:
         bg = ST.color(".section-title", "background", (234, 241, 248))
         fg = ST.color(".section-title", "color", (31, 78, 121)) or (31, 78, 121)
-    if bg:
+    layout = ST.text(".section-title", "layout", "plain")
+    if layout == "rounded" and bg:
+        pdf.set_fill_color(*bg)
+        pdf.rect(pdf.l_margin, pdf.get_y(), pdf.epw, h, style="F",
+                 round_corners=True, corner_radius=2.2 * SCALE)
+    elif layout == "raised" and bg:
+        raised_panel(pdf, pdf.l_margin, pdf.get_y(), pdf.epw, h, bg,
+                     _c(".section-title", "border-color", (150, 163, 182)))
+    elif bg:
         pdf.set_fill_color(*bg)
     pdf.set_text_color(*fg)
     pdf.set_font("ar", "B", ST.pt(".section-title", "font-size", 16) * SCALE)
     pdf.set_x(pdf.l_margin)
-    pdf.cell(pdf.epw, h, "  " + title + "  ", align="R", fill=bool(bg),
+    pdf.cell(pdf.epw, h, "  " + title + "  ", align="R",
+             fill=bool(bg) and layout not in ("rounded", "raised"),
              new_x=XPos.LMARGIN, new_y=YPos.NEXT)
     rule = ST.color(".section-title", "border-color", None)
-    if rule:
+    if rule and layout != "raised":
         pdf.hline(color=rule)
     pdf.ln(0.8)
 
@@ -368,7 +440,7 @@ def field_geometry(pdf, width):
                              width - label_width - 3 * inset, True)
     inset, top, bottom = {
         "boxes": (1.3, 0.8, 2.4), "grid": (0.8, 0.4, 1.1),
-        "cards": (2.8, 1.5, 4.6), "accent": (2.5, 1, 3.6),
+        "cards": (2.8, 1.5, 4.6), "accent": (2.5, 1, 3.6), "raised": (2.3, 1.2, 3.7),
     }.get(layout, (0, 0, 2))
     inset, top, bottom = inset * SCALE, top * SCALE, bottom * SCALE
     inner_width = width - 2 * inset
@@ -408,6 +480,8 @@ def draw_field(pdf, x, y, width, label, text, height):
             pdf.set_fill_color(*background)
             pdf.rect(x, y, width, height - 2.2 * SCALE, style="DF" if rule else "F",
                      round_corners=True, corner_radius=2.5 * SCALE)
+    elif layout == "raised" and background:
+        raised_panel(pdf, x, y, width, height - 1.4 * SCALE, background, rule or (150, 163, 182))
     elif layout == "accent":
         fill_rect(pdf, background, x, y, width, height - 1.6 * SCALE)
         fill_rect(pdf, accent, x + width - SCALE, y, SCALE, height - 1.6 * SCALE)
@@ -506,7 +580,7 @@ def missing_note(pdf, rec):
 
 def measure_worker(pdf, rec, sections, note_h):
     """height of a whole profile at the current scale (used by one-page mode)"""
-    total = ST.mm(".header", "height", 13.5) + 3 + note_h
+    total = pdf.header_top + ST.mm(".header", "height", 13.5) + 3 + note_h
     full = pdf.epw
     for title, cols in sections:
         items = visible_items(rec, cols)
@@ -600,7 +674,7 @@ def render_worker(pdf, rec, number, sections, headers):
             groups = iter(iter_rows(items, ncol))
             first = next(groups)
             section_h = ST.mm(".section-title", "height", 8.5) * SCALE + 0.8
-            start_y = ST.mm(".header", "height", 13.5) + 3
+            start_y = pdf.header_top + ST.mm(".header", "height", 13.5) + 3
             available = bottom - start_y - section_h
             first_w = full if first[0] else colw
             first_h = max(field_height(pdf, text, first_w, disp(label)) for label, text in first[1])
@@ -750,6 +824,9 @@ def render_index(pdf, outline):
                      round_corners=True, corner_radius=2.2)
             fill_rect(pdf, accent, xr - w_num - 1.5, y + 2, 0.5, IDX_ROW_H - 5.6)
             name_x, name_width, number_x, text_y = left + 2.5, w_name - 6, xr - w_num - 0.5, y + 1
+        elif layout == "raised" and row_bg:
+            raised_panel(pdf, left, y, colw, IDX_ROW_H - 1.2, row_bg, row_rule or accent)
+            name_x, name_width, number_x, text_y = left + 2, w_name - 4, xr - w_num - 1, y + 1
         elif layout in ("grid", "register", "rail"):
             line = row_rule or accent
             pdf.set_draw_color(*line)
@@ -1119,6 +1196,7 @@ def _make_pdf(rows, headers, sections, font, bold, out, cfg, progress=None):
         except ImportError:
             raise RuntimeError("تشفير الـ PDF يحتاج:  pip install cryptography")
     pdf.add_page()
+    pdf.reserve_profile_footer()
     idx_start = pdf.page_no()
     idx_pages = index_pages_needed(len(rows), pdf.h)
     pdf.insert_toc_placeholder(render_index, pages=idx_pages)

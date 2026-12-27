@@ -83,7 +83,7 @@ body { font-family: "Tajawal"; font-family-bold: ""; }
 .value { color: var(--text); font-size: 18pt; }
 .value.empty { color: var(--muted); content: "—"; }
 .field { border-color: var(--line); }
-.footer { color: var(--grey); font-size: 8pt; }
+.footer { color: var(--grey); font-size: 8pt; credit-font-size: 10pt; }
 
 /* ===== صفحة الملخص / Summary page ===== */
 .summary-title { color: var(--primary); font-size: 22pt; content: "ملخص العاملين"; }
