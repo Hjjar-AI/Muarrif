@@ -41,12 +41,61 @@ def test_pdf_has_index_bookmarks_and_links(staff, tmp_path):
                                                                   # (regression: old fpdf2 drew worker 1 over it)
 
 
+def test_configured_name_is_used_in_profiles_and_index(tmp_path):
+    source = tmp_path / "names.csv"
+    source.write_text("الاسم الثلاثي,الاسم الاول,اسم الاب,الكنية,Display name,القسم\n"
+                      "اسم قديم,,,,Display One,مكتب\n"
+                      ",هند,علي,حسن,,مكتب\n"
+                      ",,,,Display Three,مكتب\n"
+                      ",,,,,مكتب\n", encoding="utf-8")
+    output = tmp_path / "names.pdf"
+    result = mp.run(source, output, {"profile_name_column": "Display name", "header_row": 1},
+                    log=lambda _: None)
+    pdf = pypdf.PdfReader(output)
+    names = [entry.title for entry in pdf.outline]
+    assert names == ["Display One", "هند علي حسن", "Display Three", "(بدون اسم - صف 5)"]
+    assert "Display One" in pdf.pages[0].extract_text()
+    assert "Display One" in pdf.pages[pdf.get_destination_page_number(pdf.outline[0])].extract_text()
+    assert result["counts"]["صفوف بلا اسم"] == 1
+
+
 def test_split_filter_sort(staff, tmp_path):
     res = mp.run(staff, str(tmp_path / "o.pdf"),
                  cfg(split_by="مكان العمل (القسم )", sort_by=["الاسم الثلاثي"], sort_desc=True,
                      filters=[{"field": "الفئة", "op": "equals", "value": "أولى"}]),
                  log=lambda m: None)
     assert len(res["files"]) == 2
+
+
+def test_per_worker_exports_named_profiles_without_an_index(tmp_path):
+    source = tmp_path / "staff.csv"
+    source.write_text("الاسم الثلاثي,اسم العرض,القسم,ملاحظات\n"
+                      "اسم أول,أحمد/علي,القسم أ,First record\n"
+                      "اسم ثان,أحمد/علي,القسم أ,Second record\n"
+                      "اسم ثالث,,القسم أ,Third record\n"
+                      "اسم رابع,خالد,القسم ب,Filtered record\n", encoding="utf-8")
+    folder = tmp_path / "profiles"
+    folder.mkdir()
+    existing = folder / "أحمد_علي - الملف الشخصي.pdf"
+    existing.write_bytes(b"existing document")
+    res = mp.run(source, folder, cfg(
+        header_row=1, export_per_worker=True, profile_name_column="اسم العرض", one_page=True,
+        split_by="القسم", summary=True,
+        filters=[{"field": "القسم", "op": "equals", "value": "القسم أ"}],
+    ), log=lambda _: None)
+    assert res["folder"] == str(folder)
+    assert existing.read_bytes() == b"existing document"
+    assert len(set(res["files"])) == 3
+    names = [Path(path).name for path in res["files"]]
+    assert all(name.startswith("أحمد_علي - الملف الشخصي_") for name in names[:2])
+    assert names[2] == "اسم ثالث - الملف الشخصي.pdf"
+    for path, name, note in zip(res["files"], ["أحمد/علي", "أحمد/علي", "اسم ثالث"],
+                                ["First record", "Second record", "Third record"]):
+        pdf = pypdf.PdfReader(path)
+        assert len(pdf.pages) == 1
+        assert pdf.outline[0].title == name
+        assert not pdf.pages[0].get("/Annots")
+        assert note in pdf.pages[0].extract_text()
 
 
 def test_password_masking_and_summary(staff, tmp_path):
@@ -68,8 +117,8 @@ def test_one_page_mode_and_progress(staff, tmp_path):
     assert seen[-1] == (7, 7)
 
 
-@pytest.mark.parametrize("count, expected_pages", [(12, 2), (30, 3)])
-def test_one_page_mode_tightens_spacing_before_shrinking_type(tmp_path, count, expected_pages):
+@pytest.mark.parametrize("count", [12, 30])
+def test_one_page_mode_tightens_spacing_before_shrinking_type(tmp_path, count):
     fields = [f"Field {i:02}" for i in range(count)]
     source = tmp_path / "dense.csv"
     source.write_text("الاسم الثلاثي," + ",".join(fields) + "\n"
@@ -78,7 +127,7 @@ def test_one_page_mode_tightens_spacing_before_shrinking_type(tmp_path, count, e
     out = tmp_path / "dense.pdf"
     mp.run(source, out, cfg(one_page=True, columns=1), log=lambda message: None)
     pdf = pypdf.PdfReader(out)
-    assert len(pdf.pages) == expected_pages
+    assert len(pdf.pages) == 2  # index and exactly one profile page
     values = {}
 
     def collect(text, _cm, _tm, _font, size):
@@ -91,7 +140,20 @@ def test_one_page_mode_tightens_spacing_before_shrinking_type(tmp_path, count, e
     if count == 12:
         assert set(values.values()) == {15.0}
     else:
-        assert min(values.values()) >= 11.25
+        assert 6.75 <= min(values.values()) < 11.25
+
+
+def test_one_page_mode_keeps_all_lines_in_a_very_dense_profile(tmp_path):
+    source = tmp_path / "long.csv"
+    records = [f"Record {i:03d}" for i in range(200)]
+    source.write_text('الاسم الثلاثي,ملاحظات\nعامل مثال,"' + "\n".join(records)
+                      + '"\n', encoding="utf-8")
+    output = tmp_path / "long.pdf"
+    mp.run(source, output, cfg(one_page=True), log=lambda _: None)
+    pdf = pypdf.PdfReader(output)
+    assert len(pdf.pages) == 2
+    text = " ".join(pdf.pages[1].extract_text().split())
+    assert all(record in text for record in records)
 
 
 def test_layout_overlay_with_group_options(staff, tmp_path):

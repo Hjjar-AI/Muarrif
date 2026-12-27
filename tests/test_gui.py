@@ -328,6 +328,43 @@ def test_gui_profile_columns_can_override_or_use_the_design(app):
     assert app.current_cfg()["columns"] is None
 
 
+def test_gui_settings_can_select_and_clear_profile_name_column(app, tmp_path):
+    source = tmp_path / "names.csv"
+    source.write_text("الاسم الثلاثي,اسم العرض\nعامل,العامل الأول\n", encoding="utf-8")
+    app.open_path(str(source))
+    wait_for_idle(app)
+    assert app.profile_name_box.originals == ("", "الاسم الثلاثي", "اسم العرض")
+    app.profile_name_box.current(2)
+    app.profile_name_box.event_generate("<<ComboboxSelected>>")
+    assert app.current_cfg()["profile_name_column"] == "اسم العرض"
+    app.profile_name_box.current(0)
+    app.profile_name_box.event_generate("<<ComboboxSelected>>")
+    assert app.current_cfg()["profile_name_column"] == ""
+
+
+def test_gui_per_worker_mode_asks_for_folder_and_opens_it(app, tmp_path, monkeypatch):
+    import profiles_gui
+
+    folder = tmp_path / "profiles"
+    folder.mkdir()
+    source = tmp_path / "staff.csv"
+    source.write_text("الاسم الثلاثي,الموبايل\nليان,00123\n", encoding="utf-8")
+    opened = []
+    app.open_path(str(source))
+    wait_for_idle(app)
+    app.export_per_worker.set(True)
+    monkeypatch.setattr(profiles_gui.filedialog, "askdirectory", lambda **kwargs: str(folder))
+    monkeypatch.setattr(app, "confirm_export", lambda summary: True)
+    app.generate()
+    wait_for_idle(app)
+    assert (folder / "ليان - الملف الشخصي.pdf").is_file()
+
+    monkeypatch.setattr(app, "open_file", opened.append)
+    assert app.open_btn.cget("text") == app.display("فتح المجلد")
+    app.open_pdf()
+    assert opened == [str(folder)]
+
+
 def test_gui_layout_presets_and_export_roundtrip_keep_group_metadata(app, tmp_path, monkeypatch):
     import profiles_gui
 

@@ -113,12 +113,13 @@ python profiles_gui.py
 3. Tab **الفرز والتصفية والتقسيم** — sort by up to 2 fields, filter conditions, split into several PDFs.
 4. Tab **الخصوصية** — password, no copy / no print, masks.
 5. Tab **الفحص والملخص** — required fields, lists sheet, summary fields.
-6. Right panel — paper size (A5 by default or A4), design file (`استعراض` / `تعديل`), header row, **أعمدة الملف** (1–6, or use the design), hide empty fields, **one page per worker when possible**,
-   **summary page**, check report.
+6. Tab **الإعدادات** — worksheet options, the profile name column, PDF design and paper size, **أعمدة الملف** (1–6, or use the design), and summary and report options.
+   Leave the profile name column blank to use **الاسم الثلاثي** or the available name parts. The same fallback applies when a selected column is missing or empty.
 7. The default PDF style is **Damascus Editorial** (`styles/00-damascus-editorial.css`). Pick another file under `styles/` to change it. The app uses your saved CSS selection when one is set.
 8. **معاينة أول ملف** builds only the first profile and opens it (fast way to test colors, labels, columns).
    **إنشاء PDF** builds everything with a progress bar. **حفظ كافتراضي** saves everything
    (except the password) to `settings.json`.
+   Enable **ملف PDF لكل عامل** in the export panel and choose a destination folder to save individual PDFs named `اسم العامل - الملف الشخصي.pdf`.
 
 ### Workbook review and colored headers
 
@@ -169,6 +170,7 @@ python make_profiles.py FILE [options]
 | `--sort-by H [H ...]` `--desc` | sort (first = main key) |
 | `--filter EXPR` | keep matching rows (repeat = all must match) |
 | `--split-by H` | one PDF per value of `H` |
+| `--per-worker` | export one named profile PDF per worker. Use `-o` for the folder (default: `<excel name>_profiles`) |
 | `--mask "H=N"` | show only the last `N` characters (`0` = hide all) |
 | `--mask-char C` | hiding character (default `•`) |
 | `--password [PASS]` | encrypt the PDF (no value → asked on screen) |
@@ -177,7 +179,7 @@ python make_profiles.py FILE [options]
 | `--preset NAME` | use a layout preset saved in `settings.json` |
 | `--layout FILE.json` | use a layout exported from the window |
 | `--label "H=printed label"` | print a header under another name (repeatable, optional) |
-| `--one-page` | shrink each profile until it fits one page |
+| `--one-page` | require one page per worker |
 | `--summary` `--summary-fields H [H ...]` | summary page after the index / fields to count |
 | `--required H [H ...]` | required fields (completeness is measured on these only) |
 | `--lists-sheet NAME` `--no-lists-check` | lists sheet (default `خيارات`) / disable the values check |
@@ -338,12 +340,13 @@ Written by **حفظ كافتراضي**; you can also edit it by hand. Command-li
 | `pdf_no_copy`, `pdf_no_print` | PDF permissions |
 | `labels` | `{"header": "printed label"}` |
 | `presets`, `preset`, `layout_file` | named layouts / the one to use / a layout `.json` file |
-| `one_page` | Fit one page when possible. Tighten spacing before reducing type, and use continuation pages for long profiles. |
+| `one_page` | Require one page per worker. Tighten spacing first, then scale the type further as needed to keep every field. |
 | `summary`, `summary_fields` | summary page |
 | `required`, `show_completeness` | required fields; show the completeness in the profile |
 | `check_lists`, `lists_sheet`, `lists_map` | values-vs-lists check |
 | `check_report`, `check_only` | report options |
 | `page_size` | `"A5"` by default or `"A4"` |
+| `profile_name_column` | Worksheet column for profile titles and index entries (`""` = automatic) |
 | `font`, `bold_font` | font name or `.ttf` path (overrides the CSS) |
 | `columns`, `label_size`, `value_size` | optional overrides of the CSS (`null` = use CSS) |
 

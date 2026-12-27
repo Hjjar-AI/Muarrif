@@ -74,6 +74,7 @@ class App(tk.Tk, _DragAndDrop):
         self.profile_columns = tk.StringVar(value=str(self.cfg.get("columns") or "حسب التصميم"))
         self.sheet = tk.StringVar(value=self.cfg["sheet"])
         self.css = tk.StringVar(value=mp.resolve_css(self.cfg))
+        self.profile_name_column = tk.StringVar(value=self.cfg["profile_name_column"])
         self.hide_empty = tk.BooleanVar(value=self.cfg["hide_empty"])
         self.header_row = tk.StringVar(value=str(self.cfg.get("header_row") or 0))
         self.loaded_header_row = self.header_row.get()
@@ -82,6 +83,7 @@ class App(tk.Tk, _DragAndDrop):
         self.include_hidden_rows = tk.BooleanVar(value=self.cfg["include_hidden_rows"])
         self.group_by_header_color = tk.BooleanVar(value=self.cfg["group_by_header_color"])
         self.check_report = tk.BooleanVar(value=self.cfg.get("check_report", True))
+        self.export_per_worker = tk.BooleanVar(value=self.cfg["export_per_worker"])
         self.one_page = tk.BooleanVar(value=self.cfg.get("one_page", False))
         self.summary = tk.BooleanVar(value=self.cfg.get("summary", False))
         self.check_lists = tk.BooleanVar(value=self.cfg.get("check_lists", True))
@@ -105,6 +107,7 @@ class App(tk.Tk, _DragAndDrop):
         self.source_info = None
         self.report_path = None
         self.last_pdf = None
+        self.last_export_folder = None
         self.drag = None
         self.gmeta = {}                 # group iid -> {"columns": int|None, "color": "#hex"|None}
         self.labels = dict(self.cfg.get("labels") or {})
@@ -214,52 +217,18 @@ class App(tk.Tk, _DragAndDrop):
         body = ttk.Frame(self)
         body.pack(fill="both", expand=True, **pad)
 
-        # ---- left: options
-        left = ttk.LabelFrame(body, text="الإعدادات")
-        self.settings_panel = left
-        left.pack(side="right", fill="y", padx=(8, 0))
-        ttk.Label(left, text="ملف التصميم (CSS):", font=self.font).pack(anchor="e", padx=8, pady=(8, 0))
-        ttk.Entry(left, textvariable=self.css, justify="right", width=26).pack(padx=8, pady=2)
-        cb = ttk.Frame(left)
-        cb.pack(fill="x", padx=8, pady=2)
-        ttk.Button(cb, text="استعراض", width=9, command=self.pick_css).pack(side="right")
-        ttk.Button(cb, text="تعديل", width=9, command=self.edit_css).pack(side="left")
-        hr = ttk.Frame(left)
-        hr.pack(fill="x", padx=8, pady=(8, 2))
-        ttk.Label(hr, text="صف العناوين (0 = تلقائي):", font=self.font).pack(side="right")
-        self.header_box = ttk.Spinbox(hr, from_=0, to=100, textvariable=self.header_row, width=4,
-                                       command=self.reload_if_loaded)
-        self.header_box.pack(side="left")
-        self.header_box.bind("<Return>", lambda event: self.reload_if_loaded())
-        paper = ttk.Frame(left)
-        paper.pack(fill="x", padx=8, pady=3)
-        ttk.Label(paper, text="حجم الصفحة", font=self.font).pack(side="right")
-        self.choice(paper, textvariable=self.page_size, values=("A5", "A4"),
-                    state="readonly", width=5).pack(side="left")
-        columns = ttk.Frame(left)
-        columns.pack(fill="x", padx=8, pady=3)
-        ttk.Label(columns, text="أعمدة الملف", font=self.font).pack(side="right")
-        self.profile_columns_box = self.choice(
-            columns, textvariable=self.profile_columns, state="readonly", width=12,
-            values=("حسب التصميم", "1", "2", "3", "4", "5", "6"))
-        self.profile_columns_box.pack(side="left")
-        for text, var in (("إخفاء الحقول الفارغة", self.hide_empty),
-                          ("صفحة واحدة لكل عامل إن أمكن", self.one_page),
-                          ("إضافة صفحة ملخص", self.summary),
-                          ("إنشاء تقرير الفحص", self.check_report),
-                          ("تضمين الصفوف المخفية في Excel", self.include_hidden_rows),
-                          ("التجميع حسب لون عناوين Excel", self.group_by_header_color)):
-            ttk.Checkbutton(left, text=text, variable=var).pack(anchor="e", padx=8, pady=2)
-        ttk.Separator(left).pack(fill="x", pady=6)
-        ttk.Button(left, text="حفظ كافتراضي", command=self.save_defaults).pack(fill="x", padx=8, pady=3)
-        ttk.Button(left, text="معاينة أول ملف", command=self.preview).pack(fill="x", padx=8, pady=3)
-        ttk.Button(left, text="إنشاء PDF", command=self.generate).pack(fill="x", padx=8, pady=3)
-        self.open_btn = ttk.Button(left, text="فتح الملف", command=self.open_pdf, state="disabled")
+        actions = ttk.LabelFrame(body, text="التصدير")
+        self.actions_panel = actions
+        actions.pack(side="right", fill="y", padx=(8, 0))
+        ttk.Checkbutton(actions, text="ملف PDF لكل عامل",
+                        variable=self.export_per_worker).pack(anchor="e", padx=8, pady=(6, 3))
+        ttk.Button(actions, text="معاينة أول ملف", command=self.preview).pack(fill="x", padx=8, pady=3)
+        ttk.Button(actions, text="إنشاء PDF", command=self.generate).pack(fill="x", padx=8, pady=3)
+        self.open_btn = ttk.Button(actions, text="فتح الملف", command=self.open_pdf, state="disabled")
         self.open_btn.pack(fill="x", padx=8, pady=3)
-        self.report_btn = ttk.Button(left, text="فتح تقرير الفحص", command=self.open_report, state="disabled")
+        self.report_btn = ttk.Button(actions, text="فتح تقرير الفحص", command=self.open_report, state="disabled")
         self.report_btn.pack(fill="x", padx=8, pady=3)
 
-        # ---- right: notebook
         nb = ttk.Notebook(body)
         self.notebook = nb
         nb.pack(side="left", fill="both", expand=True)
@@ -267,11 +236,12 @@ class App(tk.Tk, _DragAndDrop):
         self.build_sort_tab(nb)
         self.build_privacy_tab(nb)
         self.build_check_tab(nb)
+        self.build_settings_tab(nb)
 
         self.progress = ttk.Progressbar(self, mode="determinate")
         self.progress.pack(fill="x", padx=8, pady=(4, 0))
         self.cancel_load_btn = ttk.Button(self, text="إلغاء تحميل الورقة", command=self.cancel_load)
-        self.review_btn = ttk.Button(left, text="مراجعة الورقة", command=self.show_source_review, state="disabled")
+        self.review_btn = ttk.Button(actions, text="مراجعة الورقة", command=self.show_source_review, state="disabled")
         self.review_btn.pack(fill="x", padx=8, pady=3)
         self.status_label = ttk.Label(self, anchor="e", justify="right", font=self.font)
         self.status_label.pack(fill="x", padx=8, pady=6)
@@ -430,6 +400,68 @@ class App(tk.Tk, _DragAndDrop):
         f.pack(fill="both", expand=True, padx=8, pady=6)
         self.sum_list = self.make_listbox(f, 6)
 
+    def build_settings_tab(self, nb):
+        tab = self.scroll_tab(nb, "الإعدادات")
+
+        def section(title):
+            frame = ttk.LabelFrame(tab, text=title)
+            frame.pack(fill="x", padx=8, pady=4)
+            return frame
+
+        sheet = section("ورقة البيانات")
+        row = ttk.Frame(sheet)
+        row.pack(fill="x", padx=8, pady=6)
+        ttk.Label(row, text="صف العناوين (0 = تلقائي)", font=self.font).pack(side="right")
+        self.header_box = ttk.Spinbox(row, from_=0, to=100, textvariable=self.header_row,
+                                      width=4, command=self.reload_if_loaded)
+        self.header_box.pack(side="right", padx=8)
+        self.header_box.bind("<Return>", lambda event: self.reload_if_loaded())
+        ttk.Checkbutton(sheet, text="تضمين الصفوف المخفية في Excel",
+                        variable=self.include_hidden_rows).pack(anchor="e", padx=8, pady=3)
+        ttk.Checkbutton(sheet, text="التجميع حسب لون عناوين Excel",
+                        variable=self.group_by_header_color).pack(anchor="e", padx=8, pady=(3, 6))
+
+        naming = section("اسم العامل في PDF")
+        row = ttk.Frame(naming)
+        row.pack(fill="x", padx=8, pady=6)
+        ttk.Label(row, text="عمود الاسم (فارغ = تلقائي)", font=self.font).pack(side="right")
+        self.profile_name_box = self.choice(row, textvariable=self.profile_name_column,
+                                            values=("",), state="readonly", width=25, justify="right")
+        self.profile_name_box.pack(side="right", padx=8)
+        ttk.Label(naming, text="عند غياب القيمة، يُستخدم الاسم الثلاثي أو أجزاء الاسم.",
+                  font=self.font).pack(anchor="e", padx=8, pady=(0, 6))
+
+        design = section("تصميم صفحات PDF")
+        row = ttk.Frame(design)
+        row.pack(fill="x", padx=8, pady=6)
+        ttk.Label(row, text="ملف التصميم (CSS)", font=self.font).pack(side="right")
+        ttk.Entry(row, textvariable=self.css, justify="left", width=32).pack(
+            side="right", fill="x", expand=True, padx=8)
+        ttk.Button(row, text="استعراض", command=self.pick_css).pack(side="right", padx=3)
+        ttk.Button(row, text="تعديل", command=self.edit_css).pack(side="right", padx=3)
+        row = ttk.Frame(design)
+        row.pack(fill="x", padx=8, pady=3)
+        ttk.Label(row, text="حجم الصفحة", font=self.font).pack(side="right")
+        self.choice(row, textvariable=self.page_size, values=("A5", "A4"),
+                    state="readonly", width=5).pack(side="right", padx=(15, 8))
+        ttk.Label(row, text="أعمدة الملف", font=self.font).pack(side="right")
+        self.profile_columns_box = self.choice(
+            row, textvariable=self.profile_columns, state="readonly", width=12,
+            values=("حسب التصميم", "1", "2", "3", "4", "5", "6"))
+        self.profile_columns_box.pack(side="right", padx=8)
+        ttk.Checkbutton(design, text="إخفاء الحقول الفارغة",
+                        variable=self.hide_empty).pack(anchor="e", padx=8, pady=3)
+        ttk.Checkbutton(design, text="صفحة واحدة لكل عامل",
+                        variable=self.one_page).pack(anchor="e", padx=8, pady=(3, 6))
+
+        output = section("الملخص والتقرير")
+        ttk.Checkbutton(output, text="إضافة صفحة ملخص",
+                        variable=self.summary).pack(anchor="e", padx=8, pady=3)
+        ttk.Checkbutton(output, text="إنشاء تقرير الفحص",
+                        variable=self.check_report).pack(anchor="e", padx=8, pady=(3, 6))
+        ttk.Button(tab, text="حفظ كافتراضي", command=self.save_defaults).pack(
+            anchor="e", padx=8, pady=4)
+
     def make_listbox(self, parent, height):
         wrap = ttk.Frame(parent)
         wrap.pack(fill="both", expand=True, padx=6, pady=6)
@@ -564,6 +596,7 @@ class App(tk.Tk, _DragAndDrop):
                           for lb in (self.req_list, self.sum_list)]
         if use_default:
             lay = {}
+        lay.pop("one_page", None)
         self.headers = list(info["headers"])
         self.source_info = info
         self.apply_layout(lay)
@@ -604,7 +637,7 @@ class App(tk.Tk, _DragAndDrop):
 
     def refresh_header_lists(self, selections):
         vals = [""] + self.headers
-        for box in (self.sort1_box, self.sort2_box, self.split_box):
+        for box in (self.sort1_box, self.sort2_box, self.split_box, self.profile_name_box):
             box.set_options(vals)
         self.list_headers = [h for h in self.headers if h != mp.NAME_COL]
         for lb, saved in zip((self.req_list, self.sum_list), selections):
@@ -1035,8 +1068,10 @@ class App(tk.Tk, _DragAndDrop):
             fields=[],
             page_size=self.page_size.get(),
             columns=int(self.profile_columns.get()) if self.profile_columns_box.current() > 0 else None,
+            profile_name_column=self.profile_name_column.get(),
             header_row=self.header_number(),
             check_report=bool(self.check_report.get()),
+            export_per_worker=bool(self.export_per_worker.get()),
             include_hidden_rows=bool(self.include_hidden_rows.get()),
             group_by_header_color=bool(self.group_by_header_color.get()),
             one_page=bool(self.one_page.get()),
@@ -1137,7 +1172,7 @@ class App(tk.Tk, _DragAndDrop):
                 disable(widget)
 
         self.focus_set()
-        for parent in (self.file_bar, self.sheet_bar, self.settings_panel, self.notebook):
+        for parent in (self.file_bar, self.sheet_bar, self.actions_panel, self.notebook):
             disable(parent)
 
     def export_choice(self, paths):
@@ -1324,19 +1359,25 @@ class App(tk.Tk, _DragAndDrop):
     def generate(self):
         if not self.need_file(self.generate):
             return
-        out = filedialog.asksaveasfilename(
-            defaultextension=".pdf", filetypes=[("PDF", "*.pdf")], confirmoverwrite=False,
-            initialfile=os.path.splitext(os.path.basename(self.loaded_path))[0] + "_profiles.pdf",
-            initialdir=os.path.dirname(self.loaded_path))
+        cfg = self.current_cfg()
+        initialdir = os.path.dirname(self.loaded_path)
+        if cfg["export_per_worker"]:
+            out = filedialog.askdirectory(initialdir=initialdir, title="اختر مجلد ملفات العاملين")
+        else:
+            out = filedialog.asksaveasfilename(
+                defaultextension=".pdf", filetypes=[("PDF", "*.pdf")], confirmoverwrite=False,
+                initialfile=os.path.splitext(os.path.basename(self.loaded_path))[0] + "_profiles.pdf",
+                initialdir=initialdir)
         if out:
-            self.start_job(out, self.current_cfg())
+            self.start_job(out, cfg)
 
     def preview(self):
         if not self.need_file(self.preview):
             return
         cfg = self.current_cfg()
         cfg.update(limit_rows=1, check_report=False, pdf_password="", split_by="")
-        out = os.path.join(tempfile.mkdtemp(prefix="muarrif-"), "preview.pdf")
+        folder = tempfile.mkdtemp(prefix="muarrif-")
+        out = folder if cfg["export_per_worker"] else os.path.join(folder, "preview.pdf")
         self.start_job(out, cfg, preview=True)
 
     def done(self, res, preview):
@@ -1352,12 +1393,16 @@ class App(tk.Tk, _DragAndDrop):
                 self.open_file(files[0])
             return
         self.last_pdf = files[0] if files else None
-        self.open_btn.config(state="normal" if files else "disabled")
+        self.last_export_folder = res.get("folder")
+        opener = "فتح المجلد" if self.last_export_folder else "فتح الملف"
+        self.open_btn.config(state="normal" if files else "disabled", text=self.display(opener))
         self.report_path = res.get("report")
         self.report_btn.config(state="normal" if self.report_path else "disabled")
         n = sum(res["counts"].values()) if res.get("counts") else 0
         parts = []
-        if files:
+        if self.last_export_folder:
+            parts.append(f"تم إنشاء {len(files)} ملف PDF في المجلد: {self.last_export_folder}")
+        elif files:
             parts.append(f"تم إنشاء {len(files)} ملف PDF" if len(files) > 1 else f"تم إنشاء الملف: {files[0]}")
         if self.report_path:
             parts.append(f"تقرير الفحص: {n} ملاحظة" + (" (راجعه)" if n else ""))
@@ -1369,8 +1414,9 @@ class App(tk.Tk, _DragAndDrop):
         self.dialog(messagebox.showerror, "خطأ", msg)
 
     def open_pdf(self):
-        if self.last_pdf:
-            self.open_file(self.last_pdf)
+        target = self.last_export_folder or self.last_pdf
+        if target:
+            self.open_file(target)
 
     def open_report(self):
         if self.report_path:

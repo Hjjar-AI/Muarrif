@@ -591,8 +591,7 @@ def build_report(info, workers, name_of, headers, extra=None, info_lines=None, r
         L.append("توجد تصفية محفوظة في Excel؛ تقرير الفحص يشمل الورقة كاملة.")
 
 
-    section("صفوف بلا اسم", [f"صف {w['_row']}" for w in workers
-                              if not w.get("الاسم الثلاثي") and not w.get("الاسم الاول")])
+    section("صفوف بلا اسم", [f"صف {w['_row']}" for w in workers if not name_of(w)])
 
     for col in ID_COLS:
         if col not in headers:

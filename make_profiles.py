@@ -22,6 +22,7 @@ Install once:
 import argparse
 import datetime as dt
 from dataclasses import dataclass
+from functools import partial
 import os
 from random import Random
 import sys
@@ -176,13 +177,13 @@ def load_data(excel, cfg, cancelled=None):
                         strict_sheet=cfg.get("strict_sheet", False))
 
 
-def worker_name(rec):
-    name = rec.get(NAME_COL, "")
+def worker_name(rec, name_column="", *, row_fallback=True):
+    name = rec.get(name_column) or rec.get(NAME_COL, "")
     if not name:
         name = " ".join(x for x in (rec.get("الاسم الاول", ""),
                                     rec.get("اسم الاب", ""),
                                     rec.get("الكنية", "")) if x)
-    return name or f"(بدون اسم - صف {rec['_row']})"
+    return name or (f"(بدون اسم - صف {rec['_row']})" if row_fallback else "")
 
 
 # --------------------------------------------------------------------------
@@ -311,13 +312,14 @@ class ProfilePDF(FPDF):
 
 
 def back_to_index_button(pdf, link, header_h, inset=0):
-    size = ST.pt(".back-button", "font-size", 9.5)
+    scale = profile_header_scale()
+    size = ST.pt(".back-button", "font-size", 9.5) * scale
     text = ST.text(".back-button", "content", "العودة إلى الفهرس")
     pdf.set_font("ar", "B", size)
-    w = max(30, pdf.get_string_width(text) + 8)
-    h = max(5.5, size * 0.68)
+    w = max(30 * scale, pdf.get_string_width(text) + 8 * scale)
+    h = max(5.5 * scale, size * 0.68)
     x = pdf.l_margin + inset
-    y = pdf.header_top + max(0.5, (header_h - h) / 2)
+    y = pdf.header_top + max(0.5 * scale, (header_h - h) / 2)
     bg = ST.color(".back-button", "background", (255, 255, 255))
     layout = ST.text(".back-button", "layout", "plain")
     if layout == "raised" and bg:
@@ -333,17 +335,21 @@ def back_to_index_button(pdf, link, header_h, inset=0):
     return w
 
 
+def profile_header_scale():
+    return min(1.0, SCALE / 0.45)
+
+
 def profile_header_height(pdf):
     height = ST.mm(".header", "height", 13.5)
     if pdf.profile_spacing < 1:
         text_height = (ST.pt(".header", "font-size", 16) * 0.45
                        + ST.pt(".header .subtitle", "font-size", 9.5) * 0.5)
         height = min(height, max(height * 0.72, text_height + 1.5))
-    return height
+    return height * profile_header_scale()
 
 
 def profile_body_top(pdf):
-    return pdf.header_top + profile_header_height(pdf) + 3 * pdf.profile_spacing
+    return pdf.header_top + profile_header_height(pdf) + 3 * pdf.profile_spacing * profile_header_scale()
 
 
 def profile_header(pdf, name, subtitle, number, cont=False):
@@ -353,54 +359,59 @@ def profile_header(pdf, name, subtitle, number, cont=False):
     background = ST.color(".header", "background", (31, 78, 121))
     accent = _c(".index-rule", "border-color", (31, 78, 121))
     left, right = pdf.l_margin, pdf.w - pdf.r_margin
+    scale = profile_header_scale()
     inset = 0
     name_inset = 0
     layout = pdf.header_layout
 
     if layout == "frame":
-        fill_rect(pdf, background, left, top + 2, pdf.epw, hh - 3)
+        fill_rect(pdf, background, left, top + 2 * scale, pdf.epw, hh - 3 * scale)
         pdf.set_draw_color(*accent)
-        pdf.rect(left, top + 2, pdf.epw, hh - 3)
+        pdf.rect(left, top + 2 * scale, pdf.epw, hh - 3 * scale)
         inset = name_inset = 2
     elif layout == "tab":
-        fill_rect(pdf, background, left + 34, top + 1, pdf.epw - 34, hh - 1)
+        tab_inset = 34 * scale if pdf.index_link is not None else 0
+        fill_rect(pdf, background, left + tab_inset, top + scale, pdf.epw - tab_inset, hh - scale)
         pdf.hline(top + hh, accent)
         name_inset = 2
     elif layout == "underline":
         pdf.hline(top + hh, accent)
-        pdf.hline(top + hh - 1.1, accent)
+        pdf.hline(top + hh - 1.1 * scale, accent)
     elif layout == "card" and background:
         pdf.set_fill_color(*background)
-        pdf.rect(left, top + 1, pdf.epw, hh - 1, style="F", round_corners=True, corner_radius=3)
+        pdf.rect(left, top + scale, pdf.epw, hh - scale, style="F",
+                 round_corners=True, corner_radius=3 * scale)
         inset = name_inset = 3
     elif layout == "rail":
-        fill_rect(pdf, background, left, top + 1, pdf.epw, hh - 1)
-        fill_rect(pdf, accent, right - 2.2, top + 1, 2.2, hh - 1)
+        fill_rect(pdf, background, left, top + scale, pdf.epw, hh - scale)
+        fill_rect(pdf, accent, right - 2.2, top + scale, 2.2, hh - scale)
         inset, name_inset = 2, 5
     elif layout == "raised" and background:
-        raised_panel(pdf, left, top + 1, pdf.epw, hh - 1, background,
+        raised_panel(pdf, left, top + scale, pdf.epw, hh - scale, background,
                      _c(".header", "border-color", (150, 163, 182)))
         inset = name_inset = 3
     else:
         fill_rect(pdf, background, 0, top, pdf.w, hh)
 
-    bw = back_to_index_button(pdf, pdf.index_link, hh, inset)
-    x = left + bw + inset + 4
-    wdt = right - name_inset - x
-    name_size = ST.pt(".header", "font-size", 16)
-    sub_size = ST.pt(".header .subtitle", "font-size", 9.5)
+    bw = (back_to_index_button(pdf, pdf.index_link, hh, inset * scale)
+          if pdf.index_link is not None else 0)
+    x = left + bw + (inset + 4) * scale
+    wdt = right - name_inset * scale - x
+    name_size = ST.pt(".header", "font-size", 16) * scale
+    sub_size = ST.pt(".header .subtitle", "font-size", 9.5) * scale
     name_h, sub_h = name_size * 0.45, sub_size * 0.5
-    y0 = top + max(0.4, (hh - name_h - (sub_h if subtitle else 0)) / 2)
+    y0 = top + max(0.4 * scale, (hh - name_h - (sub_h if subtitle else 0)) / 2)
     pdf.set_text_color(*(ST.color(".header", "color", (255, 255, 255)) or (255, 255, 255)))
     pdf.set_font("ar", "B", name_size)
     pdf.set_xy(x, y0)
-    fit_cell(pdf, wdt, name_h, f"{number}. " + name + ("  (تابع)" if cont else ""),
-             "B", name_size, 8, "R")
+    title = f"{number}. {name}" if pdf.index_link is not None else name
+    fit_cell(pdf, wdt, name_h, title + ("  (تابع)" if cont else ""),
+             "B", name_size, 8 * scale, "R")
     if subtitle:
         pdf.set_text_color(*(ST.color(".header .subtitle", "color", (255, 255, 255)) or (255, 255, 255)))
         pdf.set_font("ar", "", sub_size)
         pdf.set_xy(x, y0 + name_h)
-        fit_cell(pdf, wdt, sub_h, subtitle, "", sub_size, 7, "R")
+        fit_cell(pdf, wdt, sub_h, subtitle, "", sub_size, 7 * scale, "R")
     pdf.set_y(profile_body_top(pdf))
 
 
@@ -415,6 +426,10 @@ def section_title_height(pdf):
         text_height = ST.pt(".section-title", "font-size", 16) * 25.4 / 72
         height = min(height, max(height * 0.72, text_height + 0.5))
     return height * SCALE
+
+
+def section_title_gap(pdf):
+    return 0.8 * pdf.profile_spacing * profile_header_scale()
 
 
 def section_title(pdf, title, color=None):
@@ -444,7 +459,7 @@ def section_title(pdf, title, color=None):
     rule = ST.color(".section-title", "border-color", None)
     if rule and layout != "raised":
         pdf.hline(color=rule)
-    pdf.ln(0.8 * pdf.profile_spacing)
+    pdf.ln(section_title_gap(pdf))
 
 
 def empty_text():
@@ -632,31 +647,33 @@ def missing_note(pdf, rec):
     if not miss:
         return "", 0.0
     text = ST.text(".missing", "content", "حقول مطلوبة ناقصة:") + " " + "، ".join(disp(m) for m in miss)
-    pdf.set_font("ar", "", ST.pt(".missing", "font-size", 10))
-    lines = pdf.multi_cell(pdf.epw, 5, text, dry_run=True, output="LINES", align="R")
-    return text, 5.0 * max(1, len(lines)) + 1.5
+    scale = profile_header_scale()
+    pdf.set_font("ar", "", ST.pt(".missing", "font-size", 10) * scale)
+    lines = pdf.multi_cell(pdf.epw, 5 * scale, text, dry_run=True, output="LINES", align="R")
+    return text, (5.0 * max(1, len(lines)) + 1.5) * scale
 
 
 def measure_worker(pdf, rec, sections, note_h):
     """height of a whole profile at the current scale (used by one-page mode)"""
     total = profile_body_top(pdf) + note_h
     full = pdf.epw
+    gap = ST.mm(".profile", "section-gap", 1.5) * SCALE * pdf.profile_spacing
+    next_gap = 0
     for title, cols in sections:
         items = visible_items(rec, cols)
         if not items:
             continue
         ncol = group_columns(title, pdf)
         colw, _ = geom(pdf, ncol)
-        total += section_title_height(pdf) + 0.8 * pdf.profile_spacing
+        total += next_gap + section_title_height(pdf) + section_title_gap(pdf)
         for is_long, grp in iter_rows(items, ncol):
             w = full if is_long else colw
             total += max(field_height(pdf, t, w, disp(lab)) for lab, t in grp)
-        total += ST.mm(".profile", "section-gap", 1.5) * SCALE * pdf.profile_spacing
+        next_gap = gap
     return total
 
 
-def render_worker(pdf, rec, number, sections, headers):
-    name = worker_name(rec)
+def render_worker(pdf, rec, name, number, sections):
     subtitle = " - ".join(x for x in (rec.get(c, "") for c in SUBTITLE_COLS) if x)
     if SHOW_COMPLETE and rec.get("_pct") is not None:
         subtitle = (subtitle + "   |   " if subtitle else "") + f"اكتمال الحقول المطلوبة {rec['_pct']}%"
@@ -668,33 +685,44 @@ def render_worker(pdf, rec, number, sections, headers):
     rec["_page"] = pdf.page_no()
 
     left, right = pdf.l_margin, pdf.r_margin
+    bottom = pdf.h - pdf.bottom_mm
+
+    def continue_profile():
+        if ONE_PAGE:
+            raise ValueError(f"تعذّر احتواء ملف «{name}» في صفحة واحدة (صف {rec['_row']}). "
+                             "اختر صفحة أكبر، أو قلّل الحقول، أو أوقف خيار الصفحة الواحدة.")
+        pdf.add_page()
+        profile_header(pdf, name, subtitle, number, cont=True)
+
     try:
         note, note_h = missing_note(pdf, rec)
-        if ONE_PAGE and measure_worker(pdf, rec, sections, note_h) > pdf.h - pdf.bottom_mm:
+        if ONE_PAGE and measure_worker(pdf, rec, sections, note_h) > bottom:
             # Recover room from padding and margins before reducing the type.
             pdf.profile_spacing = 0.55
             pdf.set_left_margin(min(left, 8))
             pdf.set_right_margin(min(right, 9))
-            note, note_h = missing_note(pdf, rec)
-            for scale in (1.0, 0.95, 0.90, 0.85, 0.80, 0.75):
+            scales = chain((percent / 100 for percent in range(100, 4, -5)),
+                           (0.04, 0.03, 0.02, 0.01, 0.005, 0.0025, 0.00125))
+            for scale in scales:
                 set_scale(scale, line_spacing=0.88)
-                if measure_worker(pdf, rec, sections, note_h) <= pdf.h - pdf.bottom_mm:
+                note, note_h = missing_note(pdf, rec)
+                if measure_worker(pdf, rec, sections, note_h) <= bottom:
                     break
+            else:
+                continue_profile()
         profile_header(pdf, name, subtitle, number)
         if note:
+            scale = profile_header_scale()
             pdf.set_text_color(*(ST.color(".missing", "color", (176, 0, 32)) or (176, 0, 32)))
-            pdf.set_font("ar", "", ST.pt(".missing", "font-size", 10))
+            pdf.set_font("ar", "", ST.pt(".missing", "font-size", 10) * scale)
             pdf.set_x(pdf.l_margin)
-            pdf.multi_cell(pdf.epw, 5, note, align="R")
-            pdf.set_y(pdf.get_y() + 1.5)
+            pdf.multi_cell(pdf.epw, 5 * scale, note, align="R")
+            pdf.set_y(pdf.get_y() + 1.5 * scale)
 
         full = pdf.epw
-        bottom = pdf.h - pdf.bottom_mm
-
         def ensure(space):
             if pdf.get_y() + space > bottom:
-                pdf.add_page()
-                profile_header(pdf, name, subtitle, number, cont=True)
+                continue_profile()
 
         def draw_long_row(title, width, positions, group):
             cells = []
@@ -716,8 +744,7 @@ def render_worker(pdf, rec, number, sections, headers):
                 if min(counts) < 1:
                     if abs(y - (start_y + section_h)) < 0.1:
                         raise ValueError("إعدادات التصميم لا تترك مساحة لمحتوى الحقل")
-                    pdf.add_page()
-                    profile_header(pdf, name, subtitle, number, cont=True)
+                    continue_profile()
                     section_title(pdf, title, group_color(title))
                     continue
 
@@ -737,7 +764,7 @@ def render_worker(pdf, rec, number, sections, headers):
             colw, xs = geom(pdf, ncol)
             groups = iter(iter_rows(items, ncol))
             first = next(groups)
-            section_h = section_title_height(pdf) + 0.8 * pdf.profile_spacing
+            section_h = section_title_height(pdf) + section_title_gap(pdf)
             start_y = profile_body_top(pdf)
             available = bottom - start_y - section_h
             first_w = full if first[0] else colw
@@ -968,6 +995,7 @@ DEFAULTS = {
     "sort_desc": False,
     "filters": [],           # [{"field": "...", "op": "equals", "value": "..."}]  (all must match)
     "split_by": "",          # one PDF per value of this header
+    "export_per_worker": False,
     # --- privacy
     "mask": {},              # {"الرقم الوطني": 4}  show only the last 4 characters ("0" = hide all)
     "mask_char": "•",
@@ -976,7 +1004,7 @@ DEFAULTS = {
     "pdf_no_print": False,
     # --- layout extras
     "labels": {},            # {"header": "label printed in the PDF"}  (empty = original header)
-    "one_page": False,       # shrink each profile until it fits one page
+    "one_page": False,       # one page per profile, or fail if it cannot fit
     "presets": {},           # {"name": {groups, hidden, labels, mask, one_page}}
     "preset": "",            # preset to use ("" = the layout stored in this file)
     "layout_file": "",       # a layout .json exported from the window
@@ -1004,6 +1032,7 @@ DEFAULTS = {
     "bold_font": "",
     # optional one-off overrides of the CSS design (null = use the CSS value)
     "columns": None,
+    "profile_name_column": "",
     "label_size": None,
     "value_size": None,
 }
@@ -1276,25 +1305,22 @@ def _make_pdf(rows, headers, sections, font, bold, out, cfg, progress=None):
             raise RuntimeError("تشفير الـ PDF يحتاج:  pip install cryptography")
     pdf.add_page()
     pdf.reserve_profile_footer()
-    idx_start = pdf.page_no()
-    idx_pages = index_pages_needed(len(rows), pdf.h)
-    pdf.insert_toc_placeholder(render_index, pages=idx_pages)
-    # fpdf2 < 2.9: insert_toc_placeholder()'s page break is a no-op while
-    # auto_page_break is off (ProfilePDF disables it), so the first worker
-    # would be drawn on top of the index page and the index itself lost.
-    # Advance to the first page after the placeholder if the break did not
-    # happen (a no-op on newer fpdf2, which already moved past it).
-    while pdf.page_no() < idx_start + idx_pages:
-        pdf.add_page()
-    pdf.index_link = pdf.add_link(page=1)
-    pdf.summary_used = False
-    if cfg.get("summary"):
-        render_summary(pdf, rows, headers, cfg)
+    if not cfg["export_per_worker"]:
+        idx_start = pdf.page_no()
+        idx_pages = index_pages_needed(len(rows), pdf.h)
+        pdf.insert_toc_placeholder(render_index, pages=idx_pages)
+        # Older fpdf2 leaves the cursor on the index when auto page breaks are off.
+        while pdf.page_no() < idx_start + idx_pages:
+            pdf.add_page()
+        pdf.index_link = pdf.add_link(page=1)
+        if cfg.get("summary"):
+            render_summary(pdf, rows, headers, cfg)
     JOBS.clear()
     for i, rec in enumerate(rows, start=1):
-        JOBS[worker_name(rec) + f"#{i}"] = " - ".join(
+        name = worker_name(rec, cfg["profile_name_column"])
+        JOBS[name + f"#{i}"] = " - ".join(
             x for x in (rec.get(c, "") for c in INDEX_EXTRA_COLS) if x)
-        render_worker(pdf, rec, i, sections, headers)
+        render_worker(pdf, rec, name, i, sections)
         if progress:
             progress(1)
     target = Path(out)
@@ -1310,6 +1336,12 @@ def _make_pdf(rows, headers, sections, font, bold, out, cfg, progress=None):
 
 def output_paths(base, parts, resolve_conflicts):
     base = Path(base)
+    candidates = (base if key is None else base.with_name(f"{base.stem}_{D.safe_filename(key)}.pdf")
+                  for key in parts)
+    return reserve_output_paths(candidates, resolve_conflicts)
+
+
+def reserve_output_paths(candidates, resolve_conflicts, default="replace"):
     used = set()
 
     def reserve(path, avoid_existing=False):
@@ -1321,11 +1353,10 @@ def output_paths(base, parts, resolve_conflicts):
         used.add(str(candidate).casefold())
         return candidate
 
-    targets = [reserve(base if key is None else
-                       base.with_name(f"{base.stem}_{D.safe_filename(key)}.pdf")) for key in parts]
+    targets = [reserve(path) for path in candidates]
     existing = [target for target in targets if target.exists()]
-    if existing and resolve_conflicts:
-        choice = resolve_conflicts(existing)
+    if existing:
+        choice = resolve_conflicts(existing) if resolve_conflicts else default
         if choice == "cancel":
             return None
         if choice == "keep":
@@ -1418,19 +1449,23 @@ def run(excel, output=None, cfg=None, log=print, progress=None, resolve_conflict
     required = [h for h in (cfg.get("required") or []) if h in headers]
     cfg["required"] = required
     D.completeness(workers, required)
-    base = output or str(Path(excel).with_suffix("")) + "_profiles.pdf"
+    per_worker = cfg["export_per_worker"]
+    stem = Path(excel).stem + "_profiles"
+    folder = Path(output or Path(excel).with_name(stem)) if per_worker else None
+    base = folder / f"{stem}.pdf" if per_worker else output or Path(excel).with_name(f"{stem}.pdf")
     result = {"files": [], "report": None, "counts": {}, "info": info}
     log(f"الورقة «{info['sheet']}» — صف العناوين {info['header_row']} "
         f"({'تلقائي' if info['header_auto'] else 'يدوي'}) — {len(workers)} صفاً")
 
     def write_report():
         extra, info_lines = [], []
+        name_of = partial(worker_name, name_column=cfg["profile_name_column"], row_fallback=False)
         if cfg.get("check_lists"):
             lists = D.load_option_lists(excel, cfg.get("lists_sheet") or "خيارات")
             if lists:
                 mapping, info_lines = D.map_lists(lists, headers, cfg.get("lists_map"))
-                extra = D.check_option_values(workers, mapping, lists, worker_name)
-        text, counts = D.build_report(info, workers, worker_name, headers, extra, info_lines, required)
+                extra = D.check_option_values(workers, mapping, lists, name_of)
+        text, counts = D.build_report(info, workers, name_of, headers, extra, info_lines, required)
         rp = str(Path(base).with_suffix("")) + "_check.txt"
         Path(rp).write_text(text, encoding="utf-8")
         result["report"], result["counts"] = rp, counts
@@ -1438,6 +1473,8 @@ def run(excel, output=None, cfg=None, log=print, progress=None, resolve_conflict
         log(f"تقرير الفحص: {n} ملاحظة  ←  {rp}")
 
     if cfg["check_only"]:
+        if folder is not None:
+            folder.mkdir(parents=True, exist_ok=True)
         write_report()
         return result
 
@@ -1447,6 +1484,8 @@ def run(excel, output=None, cfg=None, log=print, progress=None, resolve_conflict
             message += " توجد معادلات بلا نتائج محفوظة. أعد الحساب في Excel واحفظ المصنف."
         raise ValueError(message)
 
+    if per_worker:
+        cfg["split_by"] = ""
     cfg = resolve_source_columns(cfg, info, choose_column)
     if cfg is None:
         return dict(result, cancelled=True)
@@ -1473,9 +1512,17 @@ def run(excel, output=None, cfg=None, log=print, progress=None, resolve_conflict
         if not sections:
             raise ValueError("لم يتم العثور على أي عنوان مطابق للحقول المختارة")
 
-    split = cfg["split_by"] if cfg["split_by"] in headers else ""
-    parts = D.split_groups(rows, split) if split else {None: rows}
-    targets = output_paths(base, parts, resolve_conflicts)
+    if per_worker:
+        masked_rows = D.apply_masks(rows, cfg["mask"], cfg["mask_char"])
+        candidates = (folder / f'{D.safe_filename(worker_name(row, cfg["profile_name_column"]))} - الملف الشخصي.pdf'
+                      for row in masked_rows)
+        targets = reserve_output_paths(candidates, resolve_conflicts, default="keep")
+        subsets = ([row] for row in masked_rows)
+    else:
+        split = cfg["split_by"] if cfg["split_by"] in headers else ""
+        parts = D.split_groups(rows, split) if split else {None: rows}
+        targets = output_paths(base, parts, resolve_conflicts)
+        subsets = (D.apply_masks(part, cfg["mask"], cfg["mask_char"]) for part in parts.values())
     if targets is None:
         return dict(result, cancelled=True)
     color_groups = 0
@@ -1488,6 +1535,9 @@ def run(excel, output=None, cfg=None, log=print, progress=None, resolve_conflict
     }
     if confirm_export and not confirm_export(preview):
         return dict(result, cancelled=True)
+    if folder is not None:
+        folder.mkdir(parents=True, exist_ok=True)
+        result["folder"] = str(folder)
     apply_settings(cfg)
     if cfg["check_report"]:
         write_report()
@@ -1498,9 +1548,8 @@ def run(excel, output=None, cfg=None, log=print, progress=None, resolve_conflict
     def step(n):
         done_so_far[0] += n
         progress(done_so_far[0], len(rows))
-    for out, subset in zip(targets, parts.values()):
-        masked = D.apply_masks(subset, cfg["mask"], cfg["mask_char"])
-        pages = _make_pdf(masked, headers, sections, font, bold, out, cfg, step if progress else None)
+    for out, subset in zip(targets, subsets):
+        pages = _make_pdf(subset, headers, sections, font, bold, out, cfg, step if progress else None)
         result["files"].append(out)
         log(f"تم إنشاء الملف: {out}  ({len(subset)} عامل، {pages} صفحة)")
     return result
@@ -1511,7 +1560,7 @@ def main():
         description="Excel -> one interactive PDF of worker profiles. "
                     "Defaults come from settings.json (edit it, or use profiles_gui.py).")
     ap.add_argument("excel", help="input file: .xlsx .xlsm .xls .csv .tsv .txt")
-    ap.add_argument("-o", "--output", help="output PDF (default: <excel name>_profiles.pdf)")
+    ap.add_argument("-o", "--output", help="output PDF, or a destination folder with --per-worker")
     ap.add_argument("--settings", help="settings file (default: settings.json next to the script)")
     ap.add_argument("--page-size", choices=("A5", "A4"), help="paper size (default: A5)")
     ap.add_argument("--sheet", help="sheet name (default: first sheet)")
@@ -1534,6 +1583,7 @@ def main():
                     help="keep rows matching: 'H=value' 'H=a|b' 'H!=value' 'H~contains' 'H!~not' "
                          "'H^=starts' 'H?' (not empty) 'H!?' (empty); repeat for several (AND)")
     ap.add_argument("--split-by", metavar="HEADER", help="one PDF per value of this header")
+    ap.add_argument("--per-worker", action="store_true", help="export a named profile PDF for each worker into a folder")
     ap.add_argument("--exclude-hidden", action="store_true", help="omit hidden worksheet rows from PDF output")
     ap.add_argument("--group-by-header-color", action="store_true", help="group columns with the same XLSX header fill")
     ap.add_argument("--source-column", action="append", metavar="FIELD=COLUMN",
@@ -1549,7 +1599,7 @@ def main():
     ap.add_argument("--layout", metavar="FILE", help="use a layout .json exported from the window")
     ap.add_argument("--label", action="append", metavar="'HEADER=PRINTED LABEL'",
                     help="print a header under another name (optional, repeatable)")
-    ap.add_argument("--one-page", action="store_true", help="shrink each profile to fit one page")
+    ap.add_argument("--one-page", action="store_true", help="require each profile to fit on one page")
     ap.add_argument("--summary", action="store_true", help="add a summary page after the index")
     ap.add_argument("--summary-fields", nargs="+", metavar="HEADER", help="fields counted in the summary")
     ap.add_argument("--required", nargs="+", metavar="HEADER", help="required fields (completeness check)")
@@ -1587,6 +1637,7 @@ def main():
         except ValueError as e:
             sys.exit(str(e))
     if args.split_by: cfg["split_by"] = args.split_by
+    if args.per_worker: cfg["export_per_worker"] = True
     if args.exclude_hidden: cfg["include_hidden_rows"] = False
     if args.group_by_header_color: cfg["group_by_header_color"] = True
     if args.source_column:
