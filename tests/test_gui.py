@@ -194,7 +194,7 @@ def test_arabic_dialog_wraps_before_reordering(app):
 
     message = ("تعذر تحميل الورقة:\nحجم الورقة يتجاوز حد القراءة.\n"
                "انسخ البيانات المطلوبة إلى ورقة أصغر.")
-    font = tkfont.nametofont("TkDefaultFont", root=app)
+    font = tkfont.Font(root=app, name="TkDefaultFont", exists=True)
     narrower_than_message = font.measure(app.display("حجم الورقة يتجاوز حد القراءة.")) - 1
     lines = app.wrap_display(message, font, narrower_than_message).splitlines()
     assert lines[0] == app.display("تعذر تحميل الورقة:")
