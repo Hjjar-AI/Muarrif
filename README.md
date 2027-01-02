@@ -354,6 +354,8 @@ Written by **حفظ كافتراضي**; you can also edit it by hand. Command-li
 
 ---
 
+For reusable checks before opening the app, see [contributor CSV preflight](https://github.com/Hjjar-AI/Notes/blob/Final/tools/data-import/README.md) and [import identity and workbook review](https://github.com/Hjjar-AI/Notes/blob/Final/operations/data-and-reliability/data-imports-and-editorial-provenance.md).
+
 ## Check report
 
 Written next to the PDF as `<name>_check.txt` (disable with `--no-report`; `--check-only` makes only the report).
@@ -403,7 +405,7 @@ Python **3.8 and newer**. On 3.8, `pip` installs older compatible library versio
 
 ## Bundling to an EXE
 
-Gives a program that runs **without installing Python** (for other computers in the office).
+Use the workflows and build commands below for this project's executable. See [Windows packaging](https://github.com/Hjjar-AI/Notes/blob/Final/operations/deployment/windows-packaging.md) and [release bundle verification](https://github.com/Hjjar-AI/Notes/blob/Final/operations/deployment/verify-release-bundles.md) for the shared target-machine checks.
 
 ### GitHub Actions builds
 
